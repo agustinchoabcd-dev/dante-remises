@@ -37,6 +37,7 @@ const webAssets = [
   "views/admin/staff.html",
   "map-runtime-loader.mjs",
   "chat-runtime-loader.mjs",
+  "operator-presence-runtime.mjs",
   "roles/passenger.mjs",
   "roles/driver.mjs",
   "roles/operator.mjs",
