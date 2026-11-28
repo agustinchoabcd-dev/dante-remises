@@ -483,3 +483,8 @@ test("deferred active-trip map focus handles promise failures",()=>{
  assert.match(html,/focusDriverHomeMap\(\)\.catch\(error=>/);
  assert.match(html,/ensureDriverHomeNavigationRoute\(\)\.catch\(error=>/);
 });
+
+test("admin workspace hides the empty sticky global tabs container", () => {
+  assert.match(html, /body\.admin-workspace-active>main>nav\.tabs\{display:none!important\}/);
+  assert.match(html, /main>\.tabs\{position:sticky/);
+});
