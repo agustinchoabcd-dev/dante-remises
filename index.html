@@ -465,7 +465,9 @@ body.driver-home-map-active #driverHomeMap .leaflet-bottom{bottom:96px}
 </style>
 <style id="dante-admin-workspace-cleanup">
 /* La clase se activa mediante setWorkspaceRole, inyectado en el contexto de cada rol.
-   Administración y Chófer son espacios excluyentes: ocultar el montaje completo del chófer. */
+   Administración y Chófer son espacios excluyentes: el montaje del rol operativo
+   no debe aportar ningún nodo, control, mapa ni efecto visual al panel admin. */
+body.admin-workspace-active #roleViewMount{display:none!important}
 body.admin-workspace-active #roleViewMount #inicio,
 body.admin-workspace-active #roleViewMount #inicio *,
 body.admin-workspace-active #driverHomeStatusDot,
