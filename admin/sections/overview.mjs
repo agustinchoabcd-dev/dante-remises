@@ -12,7 +12,7 @@ function setValue(root, selector, value) {
   if (element) element.textContent = String(value);
 }
 
-export async function mount({ root, openSection, loadAdminOverviewData }) {
+export function mount({ root, openSection, loadAdminOverviewData }) {
   const document = root.ownerDocument;
   const handlers = [];
   let disposed = false;
@@ -123,7 +123,7 @@ export async function mount({ root, openSection, loadAdminOverviewData }) {
 
   const onRefresh = () => void refresh();
   refreshButton?.addEventListener("click", onRefresh);
-  await refresh();
+  void refresh();
   return () => {
     disposed = true;
     requestVersion++;
