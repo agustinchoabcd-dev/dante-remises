@@ -24,6 +24,11 @@ const [html, copyScript, serviceWorker, roleViewAccess, roleTemplateLoader, pass
 ]);
 
 
+test("every imported runtime dependency is included in the Android/web asset copy", () => {
+  assert.match(html, /from\s*["']\.\/operator-presence-runtime\.mjs["']/);
+  assert.ok(copyScript.includes('"operator-presence-runtime.mjs"'));
+});
+
 test("Central operator and administrative workspace use separate templates", () => {
   assert.ok(html.includes('<section id="central" class="hidden"><div id="centralViewMount"></div><div id="adminViewMount"></div></section>'));
   assert.equal(html.includes('<h2>Central de Dante Remises</h2>'), false);
