@@ -71,6 +71,19 @@ test("admin visual diagnostic inspects DOM geometry, pseudo-elements and hit-tes
   assert.match(source, /diagnosticButton\?\.removeEventListener/);
 });
 
+test("admin section mounts release listeners immediately and clean up stale async mounts", async () => {
+  const panel = await readFile(new URL("./admin-panel.mjs", import.meta.url), "utf8");
+  assert.match(panel, /const mountedSection = module\.mount\?\.\(sectionContext\)/);
+  assert.match(panel, /typeof mountedSection\.then === "function"/);
+  assert.match(panel, /if \(isStale\(\)\)[\s\S]*?await cleanup\?\.\(\)/);
+  for (const path of ["overview", "trips", "passengers", "staff"]) {
+    const source = await readFile(new URL("./admin/sections/" + path + ".mjs", import.meta.url), "utf8");
+    assert.doesNotMatch(source, /export async function mount/);
+    assert.match(source, /void refresh\(\)/);
+    assert.match(source, /return \(\) =>/);
+  }
+});
+
 test("admin navigation closes accessibly and guards stale section transitions", async () => {
   const source = await readFile(new URL("./admin-panel.mjs", import.meta.url), "utf8");
   assert.match(source, /function closeMenu/);
