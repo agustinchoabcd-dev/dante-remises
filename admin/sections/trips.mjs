@@ -7,7 +7,7 @@ function element(document, tag, className, text) {
   return node;
 }
 
-export async function mount({ root, listenDriverInbox, stopDriverInbox, renderAdminDriverTripSummary, loadAdminOverviewData }) {
+export function mount({ root, listenDriverInbox, stopDriverInbox, renderAdminDriverTripSummary, loadAdminOverviewData }) {
   listenDriverInbox?.();
   renderAdminDriverTripSummary?.();
   const search = root.querySelector("#adminTripHistorySearch");
@@ -74,7 +74,7 @@ export async function mount({ root, listenDriverInbox, stopDriverInbox, renderAd
   search?.addEventListener("input",onSearch);
   status?.addEventListener("change",onStatus);
   refreshButton?.addEventListener("click",onRefresh);
-  await refresh();
+  void refresh();
   return () => {
     disposed=true; requestVersion++;
     search?.removeEventListener("input",onSearch);
