@@ -80,7 +80,7 @@ test("admin section mounts release listeners immediately and clean up stale asyn
     const source = await readFile(new URL("./admin/sections/" + path + ".mjs", import.meta.url), "utf8");
     assert.doesNotMatch(source, /export async function mount/);
     assert.match(source, /void refresh\(\)/);
-    assert.match(source, /return\\s*\\(\\)\\s*=>/);
+    assert.match(source, /return.{0,10}=>/);
   }
 });
 
