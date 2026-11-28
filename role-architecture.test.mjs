@@ -215,7 +215,7 @@ test("auth callback always detaches the previous Firebase connection listener be
   assert.ok(start >= 0 && end > start);
   const callback = html.slice(start, end);
   const cleanup = callback.indexOf("if(driverConnectionUnsub){driverConnectionUnsub();driverConnectionUnsub=null}");
-  const attach = callback.indexOf("driverConnectionUnsub=onValue(ref(db,'.info/connected')");
+  const attach = callback.indexOf("driverConnectionUnsub=onValue(connectedRef");
   assert.ok(cleanup >= 0, "The previous .info/connected listener must always be detached");
   assert.ok(attach > cleanup, "The current auth generation attaches its listener only after cleanup");
   assert.doesNotMatch(callback, /shouldCleanPreviousSession&&driverConnectionUnsub/);
