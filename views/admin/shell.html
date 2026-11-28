@@ -54,8 +54,22 @@
   </aside>
   <div class="admin-content-meta">
     <span>Gestión general de la remisería</span>
-    <span class="admin-status-sr" data-admin-status role="status" aria-live="polite">Preparando administración…</span>
+    <div class="admin-diagnostic-actions">
+      <button class="secondary" id="adminVisualDiagnosticButton" type="button">Diagnóstico visual</button>
+      <span class="admin-status-sr" data-admin-status role="status" aria-live="polite">Preparando administración…</span>
+    </div>
   </div>
+  <section id="adminVisualDiagnosticPanel" class="admin-visual-diagnostic hidden" aria-labelledby="adminVisualDiagnosticTitle">
+    <div class="admin-visual-diagnostic-head">
+      <div><h3 id="adminVisualDiagnosticTitle">Diagnóstico visual del WebView</h3><p>Captura elementos y estilos de la zona del círculo. No recopila datos de pasajeros ni viajes.</p></div>
+      <button class="secondary" id="adminVisualDiagnosticClose" type="button">Cerrar</button>
+    </div>
+    <div class="admin-visual-diagnostic-actions">
+      <button class="primary" id="adminVisualDiagnosticRun" type="button">Analizar pantalla ahora</button>
+      <button class="secondary" id="adminVisualDiagnosticCopy" type="button" disabled>Copiar informe</button>
+    </div>
+    <textarea id="adminVisualDiagnosticReport" rows="12" readonly spellcheck="false" aria-label="Informe de diagnóstico visual" placeholder="El informe aparecerá aquí después del análisis."></textarea>
+  </section>
   <div class="admin-module-content" data-admin-content aria-live="polite"></div>
 </section>
 <style>
@@ -238,4 +252,15 @@
  .admin-quick-icon{flex-basis:32px;width:32px;height:32px;font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){.admin-menu-panel{scroll-behavior:auto}}
+</style>
+<style>
+.admin-diagnostic-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.admin-visual-diagnostic{padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface,#fff);display:grid;gap:10px}
+.admin-visual-diagnostic.hidden{display:none!important}
+.admin-visual-diagnostic-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.admin-visual-diagnostic-head h3{margin:0 0 4px;font-size:15px}
+.admin-visual-diagnostic-head p{margin:0;color:var(--muted);font-size:12px;line-height:1.45}
+.admin-visual-diagnostic-actions{display:flex;gap:8px;flex-wrap:wrap}
+.admin-visual-diagnostic textarea{width:100%;min-height:220px;resize:vertical;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2,#f4f7f5);color:var(--ink);font:11px/1.45 ui-monospace,monospace;white-space:pre}
+@media(max-width:520px){.admin-diagnostic-actions{width:100%}.admin-diagnostic-actions button{width:100%}.admin-visual-diagnostic-head{align-items:stretch}.admin-visual-diagnostic-head>button{flex:0 0 auto}}
 </style>
