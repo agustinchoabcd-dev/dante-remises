@@ -19,7 +19,11 @@ test("passenger chat exposes the connected-operator selector in the green chat h
   assert.ok(html.includes('id="chatPeerMenu"'));
   assert.ok(html.includes('class="chat-peer-caret" aria-hidden="true">▼</span>'));
   assert.ok(html.includes("api.listOperators('passenger')"));
-  assert.ok(html.includes("setInterval(()=>void sendOperatorPresence(),10_000)"));
+  const presence = await readFile(new URL("./operator-presence-runtime.mjs", import.meta.url), "utf8");
+  assert.ok(html.includes("createOperatorPresenceController"));
+  assert.ok(html.includes("operatorPresenceController.start()"));
+  assert.ok(presence.includes("setIntervalFn(() => void send(expectedGeneration), intervalMs)"));
+  assert.ok(presence.includes("intervalMs = 10_000"));
   assert.ok(html.includes("getProfilePhoto(otherUid)"));
 });
 
