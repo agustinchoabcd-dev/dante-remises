@@ -593,6 +593,7 @@ import { createRoleTransitionController } from "./role-transition.mjs";
 import { completeLogout } from "./session-logout.mjs";
 import { createMapRuntimeLoader } from "./map-runtime-loader.mjs";
 import { createChatRuntimeLoader } from "./chat-runtime-loader.mjs";
+import { createOperatorPresenceController } from "./operator-presence-runtime.mjs";
 import { getDriverHomeStatus, shouldRegisterDriverPresence, shouldExpandDriverCurtain, nextDriverHomeMessage, formatDriverTripPlace, formatDriverCardDistance, getDriverRequestRouteDistances, validateDriverLocationFix } from "./driver-home-state.mjs";
 import { loadPendingDriverTrips } from "./driver-inbox-state.mjs";
 import { getDriverNavigationTarget, getDriverNavigationProgress, shouldRerouteDriver } from "./driver-navigation-state.mjs";
@@ -2544,7 +2545,7 @@ bindRoleDom('adminDriverTripInbox','click',async event=>{
 bindRoleDom('setBusy','click',()=>setStatus(activeDriver,'ocupado',Number(byId('busyDuration').value)));
 bindRoleDom('setOut','click',()=>{const v=byId('outDuration').value;setStatus(activeDriver,'fuera',v==='indefinite'?null:Number(v),v==='indefinite')});
 bindRoleDom('setFree','click',()=>setStatus(activeDriver,'libre'));
-let chatApiClient=null,chatPollTimer=null,chatEventController=null,chatEventReconnectTimer=null,chatEventRetryMs=1000,chatEventUnavailable=false,chatResolvedTitles=new Map(),chatConversations=[],activeChatConversation=null,chatMessagesCursor=null,chatMessages=[],chatDirectoryRecipients=[],chatHistorySyncing=new Set(),chatHistoryPrefetching=false,chatSessionUid=null,chatMessagesHasMore=false,chatMessagesLoadingOlder=false,chatMessagesConversationId=null,chatMessagesUid=null,chatMessagesCacheComplete=false,chatBusy=false,chatRefreshing=false,chatRefreshPending=false,chatOperators=[],chatSelectedOperatorUid='',chatPeerAvatarLoadVersion=0,operatorPresenceTimer=null,operatorPresenceBusy=false,operatorPresenceUnavailable=false,chatOperatorPollTimer=null,chatOperatorServiceUnavailable=false,chatAttachmentUrls=new Map(),chatMediaRecorder=null,chatMediaStream=null,chatAudioChunks=[],chatRecordedAudio=null,chatRecordingObjectUrl=null,chatRecordingTimer=null,chatRecordingStartedAt=0,chatDiscardRecording=false,chatRecordingFinalized=false,chatRecordingHoldActive=false,chatRecordingAutoSend=false,chatRecordingGestureMode="idle",chatRecordingRequestPending=false,chatRecordingPointerStart=null,chatRecordingPointerId=null,activeTripRestoreVersion=0;
+let chatApiClient=null,chatPollTimer=null,chatEventController=null,chatEventReconnectTimer=null,chatEventRetryMs=1000,chatEventUnavailable=false,chatResolvedTitles=new Map(),chatConversations=[],activeChatConversation=null,chatMessagesCursor=null,chatMessages=[],chatDirectoryRecipients=[],chatHistorySyncing=new Set(),chatHistoryPrefetching=false,chatSessionUid=null,chatMessagesHasMore=false,chatMessagesLoadingOlder=false,chatMessagesConversationId=null,chatMessagesUid=null,chatMessagesCacheComplete=false,chatBusy=false,chatRefreshing=false,chatRefreshPending=false,chatOperators=[],chatSelectedOperatorUid='',chatPeerAvatarLoadVersion=0,operatorPresenceUnavailable=false,chatOperatorPollTimer=null,chatOperatorServiceUnavailable=false,chatAttachmentUrls=new Map(),chatMediaRecorder=null,chatMediaStream=null,chatAudioChunks=[],chatRecordedAudio=null,chatRecordingObjectUrl=null,chatRecordingTimer=null,chatRecordingStartedAt=0,chatDiscardRecording=false,chatRecordingFinalized=false,chatRecordingHoldActive=false,chatRecordingAutoSend=false,chatRecordingGestureMode="idle",chatRecordingRequestPending=false,chatRecordingPointerStart=null,chatRecordingPointerId=null,activeTripRestoreVersion=0;
 function ensureChatSessionForCurrentUser(){
  const uid=currentUser?.uid;if(!uid)return false;
  if(chatSessionUid&&chatSessionUid!==uid){
@@ -2561,45 +2562,20 @@ function getChatApiClient(){
  if(!chatApiClient)chatApiClient=new ChatApiClient({baseUrl:CHAT_API_BASE_URL,getIdToken:()=>currentUser.getIdToken()});
  return chatApiClient;
 }
-async function sendOperatorPresence(){
- if(!isOperatorWorkspaceActive()||operatorPresenceBusy)return;
- operatorPresenceBusy=true;
- try{
-  await ensureChatModules();
-  if(!isOperatorWorkspaceActive())return;
-  const api=getChatApiClient();if(!api)return;
-  await api.setOperatorPresence('operator');
- }catch(error){
-  if(error?.status===404||error?.status===501){
-   operatorPresenceUnavailable=true;
-   if(operatorPresenceTimer!==null){clearInterval(operatorPresenceTimer);operatorPresenceTimer=null}
-  }else console.warn('No se pudo renovar la presencia del operador:',error)
+const operatorPresenceController=createOperatorPresenceController({
+ isActive:isOperatorWorkspaceActive,
+ getUid:()=>currentUser?.uid,
+ ensureReady:ensureChatModules,
+ getClient:getChatApiClient,
+ onUnavailable:()=>{operatorPresenceUnavailable=true},
+ onError:(error,phase)=>{
+  const message=phase==='start'?'No se pudo cargar el servicio de presencia del operador:':phase==='stop'?'No se pudo cerrar la presencia del operador:':'No se pudo renovar la presencia del operador:';
+  console.warn(message,error);
  }
- finally{operatorPresenceBusy=false}
-}
-function startOperatorPresence(){
- if(operatorPresenceTimer!==null)clearInterval(operatorPresenceTimer);
- operatorPresenceTimer=null;
- operatorPresenceUnavailable=false;
- if(!isOperatorWorkspaceActive())return;
- const uid=currentUser?.uid;
- void ensureChatModules().then(()=>{
-  if(!isOperatorWorkspaceActive()||currentUser?.uid!==uid)return;
-  void sendOperatorPresence();
-  operatorPresenceTimer=setInterval(()=>void sendOperatorPresence(),10_000);
- }).catch(error=>console.warn('No se pudo cargar el servicio de presencia del operador:',error));
-}
-async function stopOperatorPresence(){
- if(operatorPresenceTimer!==null)clearInterval(operatorPresenceTimer);
- operatorPresenceTimer=null;
- if(isOperatorWorkspaceActive()){
-  try{
-   await ensureChatModules();
-   const api=getChatApiClient();
-   if(api)await api.clearOperatorPresence('operator');
-  }catch(error){console.warn('No se pudo cerrar la presencia del operador:',error)}
- }
-}
+});
+function sendOperatorPresence(){return operatorPresenceController.send()}
+function startOperatorPresence(){operatorPresenceUnavailable=false;return operatorPresenceController.start()}
+function stopOperatorPresence(){return operatorPresenceController.stop()}
 function setChatStatus(message){byId('chatStatus').textContent=message}
 function stopChatEvents(){if(chatEventReconnectTimer!==null){clearTimeout(chatEventReconnectTimer);chatEventReconnectTimer=null}if(chatEventController){chatEventController.abort();chatEventController=null}}
 function stopChatPolling(){if(chatPollTimer!==null){clearInterval(chatPollTimer);chatPollTimer=null}if(chatOperatorPollTimer!==null){clearInterval(chatOperatorPollTimer);chatOperatorPollTimer=null}cancelChatRecording();stopChatEvents()}

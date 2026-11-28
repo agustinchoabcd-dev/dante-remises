@@ -209,6 +209,15 @@ test("passenger address inputs register handlers before their HTML is mounted", 
   assert.ok(html.includes("['origin','destination'].forEach(id=>bindRoleDom(id,'input'"));
 });
 
+test("operator presence runtime owns its async lifecycle outside the application shell", async () => {
+  const source = await readFile(new URL("./operator-presence-runtime.mjs", import.meta.url), "utf8");
+  assert.match(html, /createOperatorPresenceController/);
+  assert.match(html, /operatorPresenceController\.start\(\)/);
+  assert.match(html, /operatorPresenceController\.stop\(\)/);
+  assert.match(source, /generation/);
+  assert.match(source, /await pending/);
+});
+
 test("auth callback always detaches the previous Firebase connection listener before reattaching", () => {
   const start = html.indexOf("onAuthStateChanged(auth,async user=>{");
   const end = html.indexOf("\n});", start);
