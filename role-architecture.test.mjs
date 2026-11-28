@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const [html, copyScript, serviceWorker, roleViewAccess, roleTemplateLoader, passengerTemplate, driverTemplate, centralTemplate, roleDomBindings, passengerModule, driverModule, operatorModule, adminModule, mapAdapter, diagnosticsMonitor, driverInboxState] = await Promise.all([
+const [html, copyScript, serviceWorker, roleViewAccess, roleTemplateLoader, passengerTemplate, driverTemplate, centralTemplate, roleDomBindings, passengerModule, driverModule, operatorModule, adminModule, mapAdapter, diagnosticsMonitor, driverInboxState, adminShell, adminHealthTemplate] = await Promise.all([
   readFile(new URL("./index.html", import.meta.url), "utf8"),
   readFile(new URL("./scripts/copy-web.mjs", import.meta.url), "utf8"),
   readFile(new URL("./service-worker.js", import.meta.url), "utf8"),
@@ -18,22 +18,25 @@ const [html, copyScript, serviceWorker, roleViewAccess, roleTemplateLoader, pass
   readFile(new URL("./roles/admin.mjs", import.meta.url), "utf8"),
   readFile(new URL("./js/dante-map.js", import.meta.url), "utf8"),
   readFile(new URL("./diagnostics-monitor.mjs", import.meta.url), "utf8"),
-  readFile(new URL("./driver-inbox-state.mjs", import.meta.url), "utf8")
+  readFile(new URL("./driver-inbox-state.mjs", import.meta.url), "utf8"),
+  readFile(new URL("./views/admin/shell.html", import.meta.url), "utf8"),
+  readFile(new URL("./views/admin/health.html", import.meta.url), "utf8")
 ]);
 
 
-test("Central HTML is physically extracted and mounted for operators and administrators", () => {
-  assert.ok(html.includes('<section id="central" class="hidden"><div id="centralViewMount"></div></section>'));
+test("Central operator and administrative workspace use separate templates", () => {
+  assert.ok(html.includes('<section id="central" class="hidden"><div id="centralViewMount"></div><div id="adminViewMount"></div></section>'));
   assert.equal(html.includes('<h2>Central de Dante Remises</h2>'), false);
   assert.ok(centralTemplate.includes('<h2>Central de Dante Remises</h2>'));
-  assert.ok(centralTemplate.includes('id="adminOperationalHealthPanel"'));
-  for (const id of ["centralDescription","centralAuthStatus","adminTripAlertPanel","adminDriverTripInbox","adminDriverActiveTrip","centralCars","passengerAdmin","passengerList"]) {
-    assert.ok(centralTemplate.includes('id="' + id + '"'), "Missing Central control: " + id);
-  }
+  assert.ok(centralTemplate.includes('id="centralCars"'));
+  assert.ok(adminShell.includes('id="adminWorkspaceSelector"'));
+  assert.ok(adminShell.includes('data-admin-content'));
+  assert.ok(adminHealthTemplate.includes('id="adminOperationalHealthContent"'));
   assert.ok(roleTemplateLoader.includes('central: "./views/central.html"'));
   assert.ok(operatorModule.includes('loadRoleView("central")'));
   assert.match(adminModule, /driverModule\.mount\(context\)/);
-  assert.match(adminModule, /centralModule\.mount\(workspaceContext\(generation\)\)/);
+  assert.match(adminModule, /context\.mountAdminPanel\?\.\(workspaceContext\(generation\)\)/);
+  assert.doesNotMatch(adminModule, /centralModule\.mount/);
   assert.match(driverModule, /context\.showView\("inicio"\)/);
   assert.match(html, /id="adminWorkspaceSettingsCard"/);
   assert.match(html, /id="openAdminWorkspaceButton"/);
@@ -42,8 +45,14 @@ test("Central HTML is physically extracted and mounted for operators and adminis
   assert.match(html, /adminWorkspaceSettingsCard'\)\?\.classList\.toggle\('hidden',!isAdmin\)/);
   assert.match(adminModule, /context\.suspendDriverWorkspace\?\.\(\)/);
   assert.match(adminModule, /context\.unloadRoleMount\?\.\("driver"\)/);
+  const openAdminStart = adminModule.indexOf("async openAdminPanel");
+  const openAdminEnd = adminModule.indexOf("async openDriverWorkspace", openAdminStart);
+  const openAdmin = adminModule.slice(openAdminStart, openAdminEnd);
+  assert.ok(openAdmin.indexOf("suspendDriver();") < openAdmin.indexOf("context.mountAdminPanel?.(workspaceContext(generation))"));
+  assert.ok(openAdmin.indexOf('context.unloadRoleMount?.("driver")') < openAdmin.indexOf("context.mountAdminPanel?.(workspaceContext(generation))"));
+  assert.ok(openAdmin.indexOf("context.stopDriverInbox?.()") < openAdmin.indexOf("context.mountAdminPanel?.(workspaceContext(generation))"));
   assert.match(adminModule, /context\.resumeDriverWorkspace\?\.\(\)/);
-  assert.match(adminModule, /context\.unloadRoleView\("central"\)/);
+  assert.ok(adminModule.includes('context.unloadRoleView?.("central")'));
   assert.match(adminModule, /workspaceController/);
   assert.match(html, /data-view="central">Central<\/button>/);
   assert.doesNotMatch(html, /Central \/ Operadores/);
@@ -377,6 +386,11 @@ test("authentication is a lazy isolated template and startup waits for Firebase 
   assert.match(html, /ensureAuthView\(\)/);
 });
 
+test("admin workspace fully isolates the driver role mount",()=>{
+ assert.match(html,/body\.admin-workspace-active #roleViewMount\{display:none!important\}/);
+ assert.match(html,/function setWorkspaceRole\(role\)[^\n]*classList\.toggle\('admin-workspace-active',role==='admin'\)/);
+ assert.match(adminModule,/context\.setWorkspaceRole\?\.\("admin"\)/);
+});
 test("admin workspace hides the floating driver map control", () => {
   assert.match(html, /admin-workspace-active/);
   assert.match(html, /driverHomeMapHomeButton.*classList\.add\('hidden'\)/);
@@ -468,4 +482,9 @@ test("admin health exposes live GPS accuracy and diagnostic upload state",()=>{
 test("deferred active-trip map focus handles promise failures",()=>{
  assert.match(html,/focusDriverHomeMap\(\)\.catch\(error=>/);
  assert.match(html,/ensureDriverHomeNavigationRoute\(\)\.catch\(error=>/);
+});
+
+test("admin workspace hides the empty sticky global tabs container", () => {
+  assert.match(html, /body\.admin-workspace-active>main>nav\.tabs\{display:none!important\}/);
+  assert.match(html, /main>\.tabs\{position:sticky/);
 });

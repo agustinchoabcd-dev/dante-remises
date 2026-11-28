@@ -1,0 +1,55 @@
+<section class="admin-overview" aria-label="Resumen administrativo">
+  <div class="admin-overview-toolbar">
+    <p>Estado actual del servicio</p>
+    <button class="secondary" type="button" id="adminOverviewRefreshButton">↻ Actualizar</button>
+  </div>
+
+  <section class="admin-attention" id="adminOverviewAttention" hidden aria-live="polite">
+    <h3>Atención requerida</h3>
+    <div class="admin-attention-list" id="adminOverviewAttentionList"></div>
+  </section>
+
+  <section class="card panel admin-fleet-panel" aria-labelledby="adminOverviewFleetTitle">
+    <div class="admin-section-title">
+      <h3 id="adminOverviewFleetTitle">Disponibilidad efectiva de la flota</h3>
+      <button class="secondary" type="button" data-admin-go="fleet">Ver flota</button>
+    </div>
+    <div class="admin-fleet-indicators">
+      <div class="admin-fleet-indicator libre"><strong id="adminOverviewFree">—</strong><span>Libres</span></div>
+      <div class="admin-fleet-indicator ocupado"><strong id="adminOverviewBusy">—</strong><span>Ocupados</span></div>
+      <div class="admin-fleet-indicator fuera"><strong id="adminOverviewOut">—</strong><span>Fuera de servicio</span></div>
+    </div>
+    <p class="admin-fleet-meta" id="adminOverviewFleetMeta">Consultando disponibilidad…</p>
+  </section>
+
+  <section class="card panel admin-stats-panel" aria-labelledby="adminOverviewStatsTitle">
+    <div class="admin-section-title"><h3 id="adminOverviewStatsTitle">Estadísticas de hoy</h3></div>
+    <div class="admin-stats-grid">
+      <div class="admin-stat"><strong id="adminOverviewTodayTrips">—</strong><span>Viajes solicitados hoy</span></div>
+      <div class="admin-stat"><strong id="adminOverviewActiveTrips">—</strong><span>Viajes activos</span></div>
+      <div class="admin-stat"><strong id="adminOverviewCompletedTrips">—</strong><span>Finalizados hoy</span></div>
+      <div class="admin-stat"><strong id="adminOverviewRejectedTrips">—</strong><span>Rechazados hoy</span></div>
+    </div>
+    <p class="admin-fleet-meta" id="adminOverviewStatsMeta">Las solicitudes se cuentan por fecha de creación; los finalizados y rechazados, por fecha de cambio de estado.</p>
+  </section>
+
+  <section class="card panel admin-quick-panel" aria-labelledby="adminOverviewQuickTitle">
+    <div class="admin-section-title"><h3 id="adminOverviewQuickTitle">Accesos rápidos</h3></div>
+    <div class="admin-quick-grid">
+      <button class="admin-quick-card" type="button" data-admin-go="fleet"><span class="admin-quick-icon" aria-hidden="true">🚘</span><span class="admin-quick-copy"><strong>Flota</strong><small>Vehículos y disponibilidad</small></span></button>
+      <button class="admin-quick-card" type="button" data-admin-go="trips"><span class="admin-quick-icon" aria-hidden="true">🧾</span><span class="admin-quick-copy"><strong>Viajes</strong><small>Solicitudes y operación</small></span></button>
+      <button class="admin-quick-card" type="button" data-admin-go="passengers"><span class="admin-quick-icon" aria-hidden="true">👥</span><span class="admin-quick-copy"><strong>Pasajeros</strong><small>Directorio de cuentas</small></span></button>
+      <button class="admin-quick-card" type="button" data-admin-go="health"><span class="admin-quick-icon" aria-hidden="true">🩺</span><span class="admin-quick-copy"><strong>Salud operativa</strong><small>Conectividad y diagnóstico</small></span></button>
+      <button class="admin-quick-card" type="button" data-admin-go="staff"><span class="admin-quick-icon" aria-hidden="true">🧑‍💼</span><span class="admin-quick-copy"><strong>Personal</strong><small>Chóferes y operadores</small></span></button>
+    </div>
+  </section>
+
+  <section class="card panel admin-activity-panel" aria-labelledby="adminOverviewActivityTitle">
+    <div class="admin-section-title">
+      <h3 id="adminOverviewActivityTitle">Actividad reciente de viajes</h3>
+      <button class="secondary" type="button" data-admin-go="trips">Ver viajes</button>
+    </div>
+    <div class="admin-activity-list" id="adminOverviewActivityList"><div class="admin-overview-loading">Cargando actividad…</div></div>
+  </section>
+  <p class="hint" id="adminOverviewUpdatedAt" role="status" aria-live="polite">Consultando datos…</p>
+</section>

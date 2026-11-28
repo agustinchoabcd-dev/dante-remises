@@ -12,6 +12,11 @@ on:
     paths:
       - '.github/workflows/android-apk.yml'
       - 'index.html'
+      - 'admin-panel.mjs'
+      - 'admin-panel.test.mjs'
+      - 'admin/**'
+      - 'admin-panel.mjs'
+      - 'admin-panel.test.mjs'
       - 'diagnostics-monitor.mjs'
       - 'diagnostics-monitor.test.mjs'
       - 'role-template-loader.mjs'
@@ -77,6 +82,9 @@ on:
       - 'role-view-access.test.mjs'
       - 'map-runtime-loader.mjs'
       - 'chat-runtime-loader.mjs'
+      - 'admin/**'
+      - 'admin-panel.mjs'
+      - 'admin-panel.test.mjs'
       - 'roles/**'
       - 'role-transition.test.mjs'
       - 'role-runtime.test.mjs'
@@ -170,6 +178,16 @@ jobs:
           node --check role-dom-bindings.mjs
           node --check driver-home-state.mjs
           node --check driver-inbox-state.mjs
+          node --check admin-panel.mjs
+          node --check admin/sections/overview.mjs
+          node --check admin/overview-state.mjs
+          node --check admin/sections/fleet.mjs
+          node --check admin/sections/trips.mjs
+          node --check admin/sections/passengers.mjs
+          node --check admin/sections/health.mjs
+          node --check admin/sections/staff.mjs
+          node --check admin/staff-state.mjs
+          node --check admin/trips-state.mjs
           node --check diagnostics-monitor.mjs
           node --check driver-navigation-state.mjs
           node --check js/dante-map.js
@@ -186,7 +204,7 @@ jobs:
           node --check service-worker.js
           node --check scripts/patch-android-audio.mjs
           node --check scripts/patch-android-trip-alerts.mjs
-          node --test diagnostics-monitor.test.mjs driver-home-state.test.mjs driver-inbox-state.test.mjs driver-navigation-state.test.mjs session-logout.test.mjs role-resolver.test.mjs role-transition.test.mjs role-runtime.test.mjs role-view-access.test.mjs role-template-loader.test.mjs role-dom-bindings.test.mjs role-architecture.test.mjs map-runtime-loader.test.mjs chat-runtime-loader.test.mjs chat-ui.test.mjs trip-alerts-client.test.mjs trip-alerts-ui.test.mjs
+          node --test admin-panel.test.mjs diagnostics-monitor.test.mjs driver-home-state.test.mjs driver-inbox-state.test.mjs driver-navigation-state.test.mjs session-logout.test.mjs role-resolver.test.mjs role-transition.test.mjs role-runtime.test.mjs role-view-access.test.mjs role-template-loader.test.mjs role-dom-bindings.test.mjs role-architecture.test.mjs map-runtime-loader.test.mjs chat-runtime-loader.test.mjs chat-ui.test.mjs trip-alerts-client.test.mjs trip-alerts-ui.test.mjs admin/overview-state.test.mjs admin/trips-state.test.mjs admin/staff-state.test.mjs
 
       # Rebuild after the Electric Green theme and header/session UI refinements.
       # Build de QA para pantalla animada de inicio y corrección circular del logo.
@@ -432,7 +450,7 @@ jobs:
           grep -Fq 'android.permission.RECORD_AUDIO' android/app/src/main/AndroidManifest.xml
           grep -Fq 'android.permission.MODIFY_AUDIO_SETTINGS' android/app/src/main/AndroidManifest.xml
 
-      - name: Use Maven Central mirror for Kotlin compiler artifacts
+      - name: Verify Maven Central repository for Kotlin compiler artifacts
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -442,27 +460,11 @@ jobs:
           if not path.is_file():
               raise SystemExit(f"Local Notifications Gradle file not found: {path}")
           text = path.read_text(encoding="utf-8")
-          marker = "buildscript {"
-          repository_block = """        maven {
-                    url = "https://maven.wso2.org/nexus/content/repositories/central/"
-                    content {
-                        includeGroup("org.jetbrains.kotlin")
-                    }
-                }
-                mavenCentral()"""
-          if "maven.wso2.org/nexus/content/repositories/central" in text:
-              print("Kotlin Maven Central mirror already configured.")
-          else:
-              if text.count(marker) != 1:
-                  raise SystemExit("Unexpected Local Notifications Gradle file: buildscript block count differs.")
-              start = text.index(marker)
-              repo_start = text.index("    repositories {", start)
-              central = text.index("        mavenCentral()", repo_start)
-              if text.index("    }", repo_start) < central:
-                  raise SystemExit("Unexpected buildscript repositories structure.")
-              text = text[:central] + repository_block + text[central + len("        mavenCentral()"):]
-              path.write_text(text, encoding="utf-8")
-              print("Added group-restricted Maven Central mirror for org.jetbrains.kotlin.")
+          if "maven.wso2.org" in text:
+              raise SystemExit("Unexpected WSO2 repository found in Local Notifications Gradle file.")
+          if "mavenCentral()" not in text:
+              raise SystemExit("Maven Central is not configured for Local Notifications Kotlin dependencies.")
+          print("Local Notifications uses Maven Central; no external WSO2 mirror is injected.")
           PY
           sed -n '1,42p' node_modules/@capacitor/local-notifications/android/build.gradle
 
