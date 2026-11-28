@@ -209,6 +209,18 @@ test("passenger address inputs register handlers before their HTML is mounted", 
   assert.ok(html.includes("['origin','destination'].forEach(id=>bindRoleDom(id,'input'"));
 });
 
+test("auth callback always detaches the previous Firebase connection listener before reattaching", () => {
+  const start = html.indexOf("onAuthStateChanged(auth,async user=>{");
+  const end = html.indexOf("\\n});", start);
+  assert.ok(start >= 0 && end > start);
+  const callback = html.slice(start, end);
+  const cleanup = callback.indexOf("if(driverConnectionUnsub){driverConnectionUnsub();driverConnectionUnsub=null}");
+  const attach = callback.indexOf("driverConnectionUnsub=onValue(ref(db,'.info/connected')");
+  assert.ok(cleanup >= 0, "The previous .info/connected listener must always be detached");
+  assert.ok(attach > cleanup, "The current auth generation attaches its listener only after cleanup");
+  assert.doesNotMatch(callback, /shouldCleanPreviousSession&&driverConnectionUnsub/);
+});
+
 test("auth transition lock is applied before asynchronous account cleanup", () => {
   const callbackStart = html.indexOf("onAuthStateChanged(auth,async user=>");
   const callbackEnd = html.indexOf("\n});", callbackStart);
