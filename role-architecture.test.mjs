@@ -386,6 +386,11 @@ test("authentication is a lazy isolated template and startup waits for Firebase 
   assert.match(html, /ensureAuthView\(\)/);
 });
 
+test("admin workspace fully isolates the driver role mount",()=>{
+ assert.match(html,/body\.admin-workspace-active #roleViewMount\{display:none!important\}/);
+ assert.match(html,/function setWorkspaceRole\(role\)[^\n]*classList\.toggle\('admin-workspace-active',role==='admin'\)/);
+ assert.match(adminModule,/context\.setWorkspaceRole\?\.\("admin"\)/);
+});
 test("admin workspace hides the floating driver map control", () => {
   assert.match(html, /admin-workspace-active/);
   assert.match(html, /driverHomeMapHomeButton.*classList\.add\('hidden'\)/);
