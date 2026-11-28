@@ -1445,7 +1445,7 @@ function showView(v){
  const greetingView=workspaceRole==='passenger'?v==='pasajero':workspaceRole==='driver'?v==='chofer':workspaceRole==='operator'?v==='central':workspaceRole==='admin'?v==='central':false;
  byId('postLoginGreeting').classList.toggle('hidden',!greetingView);
  if(greetingView&&currentUser)void welcomeUser(currentUser);
- if(v==='chat')void loadChatView().catch(error=>{console.error('No se pudo cargar el chat:',error);setChatStatus('No se pudo cargar el módulo de chat. Revisá tu conexión e intentá nuevamente.')});else stopChatPolling();
+ const chatViewToken=++chatViewGeneration;if(v==='chat')void loadChatView(chatViewToken).catch(error=>{console.error('No se pudo cargar el chat:',error);setChatStatus('No se pudo cargar el módulo de chat. Revisá tu conexión e intentá nuevamente.')});else stopChatPolling();
  if(v==='inicio'&&isDriverCapableRole())scheduleDriverHomeMapInit();
  if(v==='chofer')void ensureDriverTripAlertPermissions();
  if(v==='configuracion'&&['driver','admin'].includes(currentRole?.role))void refreshTripAlertPermissionStatus();
@@ -2545,7 +2545,7 @@ bindRoleDom('adminDriverTripInbox','click',async event=>{
 bindRoleDom('setBusy','click',()=>setStatus(activeDriver,'ocupado',Number(byId('busyDuration').value)));
 bindRoleDom('setOut','click',()=>{const v=byId('outDuration').value;setStatus(activeDriver,'fuera',v==='indefinite'?null:Number(v),v==='indefinite')});
 bindRoleDom('setFree','click',()=>setStatus(activeDriver,'libre'));
-let chatApiClient=null,chatPollTimer=null,chatEventController=null,chatEventReconnectTimer=null,chatEventRetryMs=1000,chatEventUnavailable=false,chatResolvedTitles=new Map(),chatConversations=[],activeChatConversation=null,chatMessagesCursor=null,chatMessages=[],chatDirectoryRecipients=[],chatHistorySyncing=new Set(),chatHistoryPrefetching=false,chatSessionUid=null,chatMessagesHasMore=false,chatMessagesLoadingOlder=false,chatMessagesConversationId=null,chatMessagesUid=null,chatMessagesCacheComplete=false,chatBusy=false,chatRefreshing=false,chatRefreshPending=false,chatOperators=[],chatSelectedOperatorUid='',chatPeerAvatarLoadVersion=0,operatorPresenceUnavailable=false,chatOperatorPollTimer=null,chatOperatorServiceUnavailable=false,chatAttachmentUrls=new Map(),chatMediaRecorder=null,chatMediaStream=null,chatAudioChunks=[],chatRecordedAudio=null,chatRecordingObjectUrl=null,chatRecordingTimer=null,chatRecordingStartedAt=0,chatDiscardRecording=false,chatRecordingFinalized=false,chatRecordingHoldActive=false,chatRecordingAutoSend=false,chatRecordingGestureMode="idle",chatRecordingRequestPending=false,chatRecordingPointerStart=null,chatRecordingPointerId=null,activeTripRestoreVersion=0;
+let chatApiClient=null,chatViewGeneration=0,chatPollTimer=null,chatEventController=null,chatEventReconnectTimer=null,chatEventRetryMs=1000,chatEventUnavailable=false,chatResolvedTitles=new Map(),chatConversations=[],activeChatConversation=null,chatMessagesCursor=null,chatMessages=[],chatDirectoryRecipients=[],chatHistorySyncing=new Set(),chatHistoryPrefetching=false,chatSessionUid=null,chatMessagesHasMore=false,chatMessagesLoadingOlder=false,chatMessagesConversationId=null,chatMessagesUid=null,chatMessagesCacheComplete=false,chatBusy=false,chatRefreshing=false,chatRefreshPending=false,chatOperators=[],chatSelectedOperatorUid='',chatPeerAvatarLoadVersion=0,operatorPresenceUnavailable=false,chatOperatorPollTimer=null,chatOperatorServiceUnavailable=false,chatAttachmentUrls=new Map(),chatMediaRecorder=null,chatMediaStream=null,chatAudioChunks=[],chatRecordedAudio=null,chatRecordingObjectUrl=null,chatRecordingTimer=null,chatRecordingStartedAt=0,chatDiscardRecording=false,chatRecordingFinalized=false,chatRecordingHoldActive=false,chatRecordingAutoSend=false,chatRecordingGestureMode="idle",chatRecordingRequestPending=false,chatRecordingPointerStart=null,chatRecordingPointerId=null,activeTripRestoreVersion=0;
 function ensureChatSessionForCurrentUser(){
  const uid=currentUser?.uid;if(!uid)return false;
  if(chatSessionUid&&chatSessionUid!==uid){
@@ -3425,13 +3425,15 @@ async function refreshChatConversations(silent=false){
  }catch(error){if(!silent)setChatStatus(error.message||'No se pudieron actualizar las conversaciones.');return false}
  finally{chatRefreshing=false;if(chatRefreshPending){chatRefreshPending=false;void refreshChatConversations(true)}}
 }
-async function loadChatView(){
+async function loadChatView(generation){
  if(!currentUser||!currentRole)return;
+ const uid=currentUser.uid,workspaceRole=currentWorkspaceRole();
+ const isCurrent=()=>generation===chatViewGeneration&&!byId('chat').classList.contains('hidden')&&currentUser?.uid===uid&&currentWorkspaceRole()===workspaceRole;
+ if(!isCurrent())return;
  await ensureChatModules();
- if(!ensureChatSessionForCurrentUser())return;
- const uid=currentUser.uid;
+ if(!isCurrent()||!ensureChatSessionForCurrentUser())return;
  const cachedList=await chatHistoryCache.getConversations(uid);
- if(currentUser?.uid!==uid)return;
+ if(!isCurrent())return;
  if(cachedList?.conversations?.length){
   chatConversations=cachedList.conversations;
   renderChatConversationList();renderChatOperatorMenu();updatePassengerOperatorSelector(activeChatConversation);
@@ -3439,9 +3441,11 @@ async function loadChatView(){
    const cachedActive=chatConversations[0];
    activeChatConversation=cachedActive;
    await selectChatConversation(cachedActive);
+   if(!isCurrent())return;
   }
  }
  await configureChatRecipients();
+ if(!isCurrent())return;
  const api=getChatApiClient();
  if(!api){
   setChatStatus('Modo demostración: los mensajes no se envían a otras personas.');
@@ -3451,7 +3455,11 @@ async function loadChatView(){
  }
  byId('chatStartButton').disabled=false;byId('chatRefreshButton').disabled=false;
  byId('chatFooterNote').textContent='Los mensajes de texto, fotografías y audios se envían mediante el servicio de chat.';
- await refreshChatConversations();await ensurePassengerDefaultChat();startChatPolling();void prefetchChatConversationHistories();
+ await refreshChatConversations();
+ if(!isCurrent())return;
+ await ensurePassengerDefaultChat();
+ if(!isCurrent())return;
+ startChatPolling();void prefetchChatConversationHistories();
 }
 async function openChatConversation(payload){
  try{await ensureChatModules()}catch(error){setChatStatus('No se pudo cargar el módulo de chat. Revisá tu conexión e intentá nuevamente.');console.error(error);return}
