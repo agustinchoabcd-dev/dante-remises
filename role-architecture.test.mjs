@@ -211,7 +211,7 @@ test("passenger address inputs register handlers before their HTML is mounted", 
 
 test("auth callback always detaches the previous Firebase connection listener before reattaching", () => {
   const start = html.indexOf("onAuthStateChanged(auth,async user=>{");
-  const end = html.indexOf("\\n});", start);
+  const end = html.indexOf("\n});", start);
   assert.ok(start >= 0 && end > start);
   const callback = html.slice(start, end);
   const cleanup = callback.indexOf("if(driverConnectionUnsub){driverConnectionUnsub();driverConnectionUnsub=null}");
