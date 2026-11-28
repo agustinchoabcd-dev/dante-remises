@@ -60,6 +60,15 @@ test("admin hides the global header halo without removing the summary heading fr
   assert.match(shell, /\.admin-workspace > header\.admin-topbar\{[\s\S]*?background:linear-gradient\([\s\S]*?border-radius:16px/);
 });
 
+test("admin visual diagnostic inspects DOM geometry, pseudo-elements and hit-test stacking without reading user data", async () => {
+  const source = await readFile(new URL("./admin-panel.mjs", import.meta.url), "utf8");
+  const shell = await readFile(new URL("./views/admin/shell.html", import.meta.url), "utf8");
+  for (const id of ["adminVisualDiagnosticButton", "adminVisualDiagnosticPanel", "adminVisualDiagnosticRun", "adminVisualDiagnosticCopy", "adminVisualDiagnosticReport"]) assert.ok(shell.includes('id="' + id + '"'));
+  for (const token of ["getBoundingClientRect", "getComputedStyle", "::before", "::after", "elementsFromPoint", "devicePixelRatio", "roleViewMount", "adminViewMount"]) assert.ok(source.includes(token), "Missing visual diagnostic signal: " + token);
+  assert.doesNotMatch(source, /localStorage|sessionStorage|firebase|currentUser|innerText|textContent/);
+  assert.match(source, /diagnosticButton\?\.removeEventListener/);
+});
+
 test("admin navigation closes accessibly and guards stale section transitions", async () => {
   const source = await readFile(new URL("./admin-panel.mjs", import.meta.url), "utf8");
   assert.match(source, /function closeMenu/);
