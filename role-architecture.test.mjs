@@ -514,3 +514,20 @@ test("admin workspace hides the empty sticky global tabs container", () => {
   assert.match(html, /body\.admin-workspace-active>main>nav\.tabs\{display:none!important\}/);
   assert.match(html, /main>\.tabs\{position:sticky/);
 });
+
+
+test("admin workspace transitions detach the car-144 driver inbox outside the driver workspace", () => {
+  const operatorStart = adminModule.indexOf("async openOperatorWorkspace");
+  const operatorEnd = adminModule.indexOf("async openPassengerWorkspace", operatorStart);
+  const passengerStart = operatorEnd;
+  const passengerEnd = adminModule.indexOf("async openAllRolesWorkspace", passengerStart);
+  assert.ok(operatorStart >= 0 && operatorEnd > operatorStart && passengerEnd > passengerStart);
+
+  const operatorTransition = adminModule.slice(operatorStart, operatorEnd);
+  const passengerTransition = adminModule.slice(passengerStart, passengerEnd);
+  assert.ok(operatorTransition.indexOf("context.stopDriverInbox?.()") >= 0);
+  assert.ok(operatorTransition.indexOf("context.stopDriverInbox?.()") < operatorTransition.indexOf('await import("./operator.mjs")'));
+  assert.ok(passengerTransition.indexOf("context.stopDriverInbox?.()") >= 0);
+  assert.ok(passengerTransition.indexOf("context.stopDriverInbox?.()") < passengerTransition.indexOf('await import("./passenger.mjs")'));
+  assert.match(html, /stopDriverInbox:\(\)=>\{if\(driverInboxUnsub\)\{driverInboxUnsub\(\);driverInboxUnsub=null;\}\}/);
+});

@@ -60,6 +60,7 @@ export async function activate(context) {
       if (!isWorkspaceCurrent(generation)) return { stale: true };
       await unmountAdmin();
       stopPassenger();
+      context.stopDriverInbox?.();
       context.setAllRolesMode?.(keepAllRoles);
       context.setWorkspaceRole?.("operator");
       const operatorModule = await import("./operator.mjs");
@@ -81,6 +82,7 @@ export async function activate(context) {
       await unmountAdmin();
       stopPassenger();
       suspendDriver();
+      context.stopDriverInbox?.();
       context.setAllRolesMode?.(keepAllRoles);
       context.setWorkspaceRole?.("passenger");
       const passengerModule = await import("./passenger.mjs");
