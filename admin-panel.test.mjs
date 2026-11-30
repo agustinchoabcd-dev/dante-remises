@@ -146,7 +146,7 @@ test("admin sections use the available width and keep health content responsive"
   assert.match(shell, /@media\(max-width:380px\)/);
   assert.match(health, /class="admin-section-heading"/);
   assert.match(health, /id="adminHealthRefreshButton"/);
-  assert.match(health, /no representa un historial persistente/i);
+  assert.match(health, /no son un historial permanente/i);
 });
 
 test("health refresh button is owned by the lazy health module, not bound twice globally", async () => {

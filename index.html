@@ -849,7 +849,7 @@ function renderAdminOperationalHealth(){
   const tone=(state)=>state==='bad'?'bad':state==='warn'?'warn':'good';
   const panel=(id,title,state,summary,payload)=>{
    const report=JSON.stringify({application:'Dante Remises',section:title,capturedAt:new Date().toISOString(),scope:'Diagnóstico local de la sesión actual. No incluye coordenadas GPS, mensajes, documentos ni credenciales.',status:state,summary,data:payload},null,2);
-   return '<details class="admin-health-card" data-health-panel="'+id+'"><summary><span class="admin-health-card-main"><strong>'+esc(title)+'</strong><small>'+esc(summary)+'</small></span><span class="admin-health-card-status" data-state="'+tone(state)+'">'+esc(state==='bad'?'Atención':state==='warn'?'Parcial':'Correcto')+'</span><span class="admin-health-expand-label">Ver detalle</span><button class="admin-health-copy" type="button" data-health-copy="'+id+'" aria-label="Copiar informe de '+esc(title)+'" title="Copiar logs e información">⧉</button></summary><div class="admin-health-card-detail"><p>Informe local y exportable de este apartado.</p><pre data-health-report="'+id+'">'+esc(report)+'</pre></div></details>';
+   return '<details class="admin-health-card" data-health-panel="'+id+'"><summary><span class="admin-health-card-main"><strong>'+esc(title)+'</strong><small>'+esc(summary)+'</small></span><span class="admin-health-card-status" data-state="'+tone(state)+'">'+esc(state==='bad'?'Atención':state==='warn'?'Parcial':'Correcto')+'</span><span class="admin-health-expand-label">Ver detalle</span></summary><div class="admin-health-card-detail"><div class="admin-health-report-toolbar"><p>Informe local y exportable de este apartado.</p><button class="admin-health-copy" type="button" data-health-copy="'+id+'" aria-label="Copiar informe de '+esc(title)+'" title="Copiar logs e información">⧉</button></div><pre data-health-report="'+id+'">'+esc(report)+'</pre></div></details>';
   };
   const connectionState=!online||firebaseConnectedState===false?'bad':firebaseConnectedState===true?'good':'warn';
   const firebaseState=firebaseConnectedState===false?'bad':firebaseConnectedState===true?'good':'warn';
@@ -3946,19 +3946,21 @@ onAuthStateChanged(auth,async user=>{
       const activeTripId=String(cars['144']?.activeTripId||'');
       if(activeTripId&&!selected.has(activeTripId))selected.set(activeTripId,{tripId:activeTripId,createdAt:null,status:'active'});
       const selectedEntries=[...selected.values()];
+      const todayIds=new Set(todayEntries.slice(0,todayLimit).map(item=>item.tripId));
+      let todayReadFailures=0,todayMissingRecords=0;
       const reads=await Promise.allSettled(selectedEntries.map(async item=>{
        const tripSnapshot=await get(ref(db,'trips/'+item.tripId));
        return {tripId:item.tripId,trip:tripSnapshot.val()};
       }));
-      const failedIds=new Set();
-      for(const result of reads){
-       if(result.status==='rejected'){tripReadFailures++;continue;}
-       if(!result.value.trip){missingTripRecords++;continue;}
+      for(let index=0;index<reads.length;index++){
+       const result=reads[index],entry=selectedEntries[index],isToday=todayIds.has(entry.tripId);
+       if(result.status==='rejected'){tripReadFailures++;if(isToday)todayReadFailures++;continue;}
+       if(!result.value.trip){missingTripRecords++;if(isToday)todayMissingRecords++;continue;}
        trips[result.value.tripId]={...result.value.trip,tripId:result.value.tripId};
       }
       if(authGeneration!==authStateGeneration||!isAdminWorkspaceActive())return {stale:true};
       tripsAvailable=true;
-      todayTripEventsComplete=todayEntries.length<=todayLimit&&tripReadFailures===0&&missingTripRecords===0;
+      todayTripEventsComplete=todayEntries.length<=todayLimit&&todayReadFailures===0&&todayMissingRecords===0;
       const recentIds=new Set(entries.slice(0,6).map(item=>item.tripId));
       activityAvailable=recentIds.size===0||[...recentIds].some(id=>Boolean(trips[id]));
       if(activeTripId){
