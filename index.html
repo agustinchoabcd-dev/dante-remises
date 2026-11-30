@@ -819,38 +819,85 @@ function renderContent(){
 }
 
 function renderAdminOperationalHealth(){
- const root=byId('adminOperationalHealthContent');
- if(!root||!isAdminWorkspaceActive())return false;
- const online=typeof navigator==='undefined'||navigator.onLine!==false;
- const firebaseLabel=firebaseConnectedState===true?'Conectado':firebaseConnectedState===false?'Desconectado':'Pendiente de comprobar';
- const events=diagnostics.snapshot();
- const errors=events.filter(event=>event.type==='js.error'||event.type==='js.unhandled_rejection'||event.type==='console.error'||event.type.endsWith('.error')||(event.type==='firebase.operation'&&String(event.details?.action||'').endsWith('.error')));
- const latest=errors.length?errors[errors.length-1]:null;
- const pushEvents=events.filter(event=>event.type==='trip.push.registration'||event.type==='trip.push.registration.error');
- const latestPush=pushEvents.length?pushEvents[pushEvents.length-1]:null;
- const pushStatus=latestPush?(latestPush.type.endsWith('.error')?'Error al registrar el dispositivo':'Dispositivo registrado para alertas'):(byId('tripAlertRegistrationStatus')?.textContent||'Sin comprobación reportada');
- const car144=cars['144'];
- const carStatus=car144?(car144.online?'Conectado':'Desconectado')+' · '+statusText(car144):'Sin datos';
- const gpsAgeSeconds=latestDriverLocation?Math.max(0,Math.round((Date.now()-latestDriverLocation.updatedAt)/1000)):null;
- const gpsStatus=driverWatchId!==null?(latestDriverLocation?(gpsAgeSeconds>30?'Sin actualización · última ±'+latestDriverLocation.accuracy+' m hace '+gpsAgeSeconds+' s':'Activo · ±'+latestDriverLocation.accuracy+' m · hace '+gpsAgeSeconds+' s'):'Buscando primera posición'):driverWantsOnline?'Esperando señal GPS':'Inactivo';
- const tripStatus=activeTripId?'Viaje activo':'Sin viaje activo';
- const perfSummary=perf.summary().slice(0,3);
- const errorSource=latest?.details?.source?(latest.details.source+(latest.details.line?':'+latest.details.line+':'+(latest.details.column||0):'')):'';
- const lastError=latest?latest.type.replace(/\./g,' · ')+' · '+(latest.details?.code||latest.details?.name||'')+(errorSource?' · '+errorSource:'')+' · '+new Date(latest.at).toLocaleTimeString('es-AR'):'No se registran errores en esta sesión.';
- const perfRows=perfSummary.length?perfSummary.map(item=>'<div class="hint">'+esc(item.name)+' · p95 '+Math.round(item.p95Ms)+' ms · '+item.count+' mediciones</div>').join(''):'Todavía no hay suficientes mediciones.';
- root.innerHTML='<div class="grid">'+
-  '<div class="choice-card"><strong>Conectividad</strong><div class="hint">Internet: '+(online?'Disponible':'Sin conexión')+'</div><div class="hint">Firebase RTDB: '+firebaseLabel+'</div></div>'+
-  '<div class="choice-card"><strong>Coche 144</strong><div class="hint">'+esc(carStatus)+'</div></div>'+
-  '<div class="choice-card"><strong>GPS y viajes</strong><div class="hint">GPS: '+gpsStatus+'</div><div class="hint">'+tripStatus+'</div></div>'+
-  '<div class="choice-card"><strong>Alertas push</strong><div class="hint">'+esc(pushStatus)+'</div></div>'+
-  '<div class="choice-card"><strong>Diagnóstico</strong><div class="hint">Errores registrados: '+errors.length+'</div><div class="hint">Eventos de diagnóstico pendientes de sincronizar: '+diagnostics.pendingCount+'</div><div class="hint">Sincronización: '+esc(diagnostics.syncStatus)+(diagnostics.syncError?' · '+esc(diagnostics.syncError):'')+(diagnostics.lastUploadAt?' · último envío '+new Date(diagnostics.lastUploadAt).toLocaleTimeString('es-AR'):'')+'</div></div>'+
-  '<div class="choice-card"><strong>Último error registrado</strong><div class="hint">'+esc(lastError)+'</div></div>'+
-  '<div class="choice-card"><strong>Operaciones más lentas</strong>'+perfRows+'</div>'+
- '</div>';
- const updated=byId('adminOperationalHealthUpdatedAt');
- if(updated)updated.textContent='Actualizado '+new Date().toLocaleTimeString('es-AR')+' · sesión '+esc(diagnostics.sessionId.slice(0,14));
- return true;
-}
+  const root=byId('adminOperationalHealthContent');
+  if(!root||!isAdminWorkspaceActive())return false;
+  const expanded=new Set([...root.querySelectorAll('details[open][data-health-panel]')].map(item=>item.dataset.healthPanel));
+  const online=typeof navigator==='undefined'||navigator.onLine!==false;
+  const firebaseLabel=firebaseConnectedState===true?'Conectado':firebaseConnectedState===false?'Desconectado':'Pendiente de comprobar';
+  const events=diagnostics.snapshot();
+  const errors=events.filter(event=>event.type==='js.error'||event.type==='js.unhandled_rejection'||event.type==='console.error'||event.type==='console.warn'||event.type.endsWith('.error')||(event.type==='firebase.operation'&&String(event.details?.action||'').endsWith('.error')));
+  const latest=errors.length?errors[errors.length-1]:null;
+  const pushEvents=events.filter(event=>event.type==='trip.push.registration'||event.type==='trip.push.registration.error'||event.type==='trip.push.requested'||event.type==='trip.push.request.error');
+  const latestPush=pushEvents.length?pushEvents[pushEvents.length-1]:null;
+  const pushStatus=latestPush?(latestPush.type.endsWith('.error')?'Error en el flujo de alertas':latestPush.type==='trip.push.registration'?'Dispositivo registrado para alertas':'Solicitud de alerta procesada'):(byId('tripAlertRegistrationStatus')?.textContent||'Sin comprobación reportada');
+  const car144=cars['144'];
+  const gpsAgeSeconds=latestDriverLocation?Math.max(0,Math.round((Date.now()-latestDriverLocation.updatedAt)/1000)):null;
+  const gpsStatus=driverWatchId!==null?(latestDriverLocation?(gpsAgeSeconds>30?'Sin actualización · última ±'+latestDriverLocation.accuracy+' m hace '+gpsAgeSeconds+' s':'Activo · ±'+latestDriverLocation.accuracy+' m · hace '+gpsAgeSeconds+' s'):'Buscando primera posición'):driverWantsOnline?'Esperando señal GPS':'Inactivo en este dispositivo';
+  const tripStatus=activeTripId?'Viaje activo':'Sin viaje activo';
+  const perfSummary=perf.summary();
+  const perfRecords=perf.records.slice(-80);
+  const firebaseEvents=events.filter(event=>event.type.startsWith('firebase.'));
+  const networkEvents=events.filter(event=>event.type.startsWith('network.'));
+  const gpsEvents=events.filter(event=>/gps|location/i.test(event.type));
+  const latestErrors=errors.slice(-30).reverse();
+  const carRows=initial.map(item=>{
+   const car=cars[item.id]||{};
+   return {carId:String(item.id),online:car.online===true,status:String(car.status||'sin datos'),until:car.until||null,activeTrip:Boolean(car.activeTripId)};
+  });
+  const errorSource=latest?.details?.source?(latest.details.source+(latest.details.line?':'+latest.details.line+':'+(latest.details.column||0):'')):'';
+  const lastError=latest?latest.type+' · '+(latest.details?.code||latest.details?.name||latest.details?.errorType||'')+(errorSource?' · '+errorSource:'')+' · '+new Date(latest.at).toLocaleTimeString('es-AR'):'No se registran errores ni advertencias en esta sesión.';
+  const tone=(state)=>state==='bad'?'bad':state==='warn'?'warn':'good';
+  const panel=(id,title,state,summary,payload)=>{
+   const report=JSON.stringify({application:'Dante Remises',section:title,capturedAt:new Date().toISOString(),scope:'Diagnóstico local de la sesión actual. No incluye coordenadas GPS, mensajes, documentos ni credenciales.',status:state,summary,data:payload},null,2);
+   return '<details class="admin-health-card" data-health-panel="'+id+'"><summary><span class="admin-health-card-main"><strong>'+esc(title)+'</strong><small>'+esc(summary)+'</small></span><span class="admin-health-card-status" data-state="'+tone(state)+'">'+esc(state==='bad'?'Atención':state==='warn'?'Parcial':'Correcto')+'</span><span class="admin-health-expand-label">Ver detalle</span><button class="admin-health-copy" type="button" data-health-copy="'+id+'" aria-label="Copiar informe de '+esc(title)+'" title="Copiar logs e información">⧉</button></summary><div class="admin-health-card-detail"><p>Informe local y exportable de este apartado.</p><pre data-health-report="'+id+'">'+esc(report)+'</pre></div></details>';
+  };
+  const connectionState=!online||firebaseConnectedState===false?'bad':firebaseConnectedState===true?'good':'warn';
+  const firebaseState=firebaseConnectedState===false?'bad':firebaseConnectedState===true?'good':'warn';
+  const fleetOnline=carRows.filter(car=>car.online).length;
+  const gpsTone=driverWatchId!==null?(latestDriverLocation&&gpsAgeSeconds<=30?'good':'warn'):(driverWantsOnline?'warn':'warn');
+  const pushTone=latestPush?.type.endsWith('.error')?'bad':latestPush?'good':'warn';
+  const errorTone=errors.length?'warn':'good';
+  const perfTone=perfSummary.some(item=>item.p95Ms>=1000)?'warn':'good';
+  const reports=[
+   panel('connectivity','Conectividad',connectionState,(!online?'Sin conexión a Internet': 'Internet disponible')+' · Firebase: '+firebaseLabel,{
+    internet:{online,connection:online?'Disponible':'Sin conexión'},
+    firebase:{connected:firebaseConnectedState,label:firebaseLabel},
+    recentNetworkEvents:networkEvents.slice(-40).map(event=>({at:event.at,type:event.type,details:event.details}))
+   }),
+   panel('firebase','Firebase y sincronización',firebaseState,'RTDB: '+firebaseLabel+' · eventos Firebase: '+firebaseEvents.length,{
+    realtimeDatabase:{connected:firebaseConnectedState,label:firebaseLabel},
+    diagnosticsSync:{status:diagnostics.syncStatus,pendingEvents:diagnostics.pendingCount,lastUploadAt:diagnostics.lastUploadAt||null,lastError:diagnostics.syncError||''},
+    eventCounts:firebaseEvents.reduce((counts,event)=>{counts[event.type]=(counts[event.type]||0)+1;return counts;},{}),
+    recentEvents:firebaseEvents.slice(-60).map(event=>({at:event.at,type:event.type,details:event.details}))
+   }),
+   panel('fleet-gps','Flota y GPS',gpsTone,'Coches conectados: '+fleetOnline+' de '+carRows.length+' · GPS de este dispositivo: '+gpsStatus,{
+    fleet:carRows,
+    driver144:{status:car144?statusText(car144):'Sin datos',online:car144?.online===true,activeTrip:tripStatus},
+    gps:{watchActive:driverWatchId!==null,wantsOnline:driverWantsOnline,status:gpsStatus,accuracyMeters:latestDriverLocation?.accuracy??null,ageSeconds:gpsAgeSeconds,updatedAt:latestDriverLocation?.updatedAt??null},
+    recentGpsEvents:gpsEvents.slice(-40).map(event=>({at:event.at,type:event.type,details:event.details}))
+   }),
+   panel('notifications','Alertas y notificaciones',pushTone,pushStatus,{
+    latestStatus:pushStatus,
+    registrationStatus:byId('tripAlertRegistrationStatus')?.textContent||'Sin estado visible',
+    recentPushEvents:pushEvents.slice(-40).map(event=>({at:event.at,type:event.type,details:event.details}))
+   }),
+   panel('errors','Errores y logs',errorTone,errors.length+' eventos de error/advertencia · '+lastError,{
+    totalErrorEvents:errors.length,
+    latestError:lastError,
+    recentErrors:latestErrors.map(event=>({at:event.at,type:event.type,details:event.details})),
+    diagnosticQueue:{pending:diagnostics.pendingCount,status:diagnostics.syncStatus,lastError:diagnostics.syncError||''}
+   }),
+   panel('performance','Rendimiento',perfTone,perfSummary.length+' operaciones medidas · '+(perfSummary[0]?'p95 más alto '+Math.round(perfSummary[0].p95Ms)+' ms':'sin mediciones'),{
+    summary:perfSummary.slice(0,30),
+    recentMeasurements:perfRecords
+   })
+  ];
+  root.innerHTML=reports.join('');
+  for(const id of expanded){const item=root.querySelector('details[data-health-panel="'+id+'"]');if(item)item.open=true;}
+  const updated=byId('adminOperationalHealthUpdatedAt');
+  if(updated)updated.textContent='Actualizado '+new Date().toLocaleTimeString('es-AR')+' · sesión '+esc(diagnostics.sessionId.slice(0,14))+' · '+events.length+' eventos locales';
+  return true;
+ }
 window.addEventListener('online',renderAdminOperationalHealth);
 window.addEventListener('offline',renderAdminOperationalHealth);
 
@@ -3866,33 +3913,79 @@ onAuthStateChanged(auth,async user=>{
     loadAdminOverviewData:async()=>{
      if(!isAdminWorkspaceActive())throw new Error('El resumen administrativo no está disponible en este espacio de trabajo.');
      refreshExpired();
-     // Las reglas actuales no permiten enumerar /trips; sí permiten al admin leer
-     // su bandeja tripInbox/144 y cada viaje individual referenciado allí.
+     // Las reglas actuales autorizan al admin a leer tripInbox/144 y los viajes individuales
+     // enlazados desde esa bandeja; no autorizan enumerar /trips ni consultar las otras bandejas.
      let trips={},tripsAvailable=false,pendingRequests=[],pendingRequestsAvailable=true;
+     let todayRequestsCount=0,activeTripsCount=null,activeTripsAvailable=true;
+     let todayTripEventsComplete=true,activityAvailable=true,tripReadFailures=0,missingTripRecords=0;
+     let tripDataScope='';
      try{
       const inboxSnapshot=await get(ref(db,'tripInbox/144'));
       const inbox=inboxSnapshot.val()||{};
-      const pendingIds=[...new Set(Object.values(inbox)
-       .filter(item=>item&&item.status==='requested'&&typeof item.tripId==='string'&&item.tripId.trim())
-       .map(item=>item.tripId.trim()))];
-      const pendingRows=await Promise.all(pendingIds.map(async tripId=>{
-       const tripSnapshot=await get(ref(db,'trips/'+tripId));
-       const trip=tripSnapshot.val();
-       return trip&&trip.status==='requested'?{...trip,tripId}:null;
+      const toMillis=value=>{
+       if(typeof value==='number'&&Number.isFinite(value))return value;
+       if(typeof value==='string'&&value.trim()){
+        const numeric=Number(value);if(Number.isFinite(numeric))return numeric;
+        const parsed=Date.parse(value);if(Number.isFinite(parsed))return parsed;
+       }
+       return null;
+      };
+      const entries=Object.entries(inbox).map(([key,item])=>({
+       tripId:String(item?.tripId||key),createdAt:toMillis(item?.createdAt),status:String(item?.status||'')
+      })).filter(item=>item.tripId&&item.tripId!=='undefined');
+      entries.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+      const now=new Date(),dayStart=new Date(now);dayStart.setHours(0,0,0,0);
+      const dayEnd=new Date(dayStart);dayEnd.setDate(dayEnd.getDate()+1);
+      const todayEntries=entries.filter(item=>item.createdAt!==null&&item.createdAt>=dayStart.getTime()&&item.createdAt<dayEnd.getTime());
+      todayRequestsCount=todayEntries.length;
+      pendingRequests=entries.filter(item=>item.status==='requested').map(item=>({tripId:item.tripId}));
+      const todayLimit=120;
+      const selected=new Map();
+      todayEntries.slice(0,todayLimit).forEach(item=>selected.set(item.tripId,item));
+      entries.slice(0,6).forEach(item=>selected.set(item.tripId,item));
+      const activeTripId=String(cars['144']?.activeTripId||'');
+      if(activeTripId&&!selected.has(activeTripId))selected.set(activeTripId,{tripId:activeTripId,createdAt:null,status:'active'});
+      const selectedEntries=[...selected.values()];
+      const reads=await Promise.allSettled(selectedEntries.map(async item=>{
+       const tripSnapshot=await get(ref(db,'trips/'+item.tripId));
+       return {tripId:item.tripId,trip:tripSnapshot.val()};
       }));
-      pendingRequests=pendingRows.filter(Boolean);
+      const failedIds=new Set();
+      for(const result of reads){
+       if(result.status==='rejected'){tripReadFailures++;continue;}
+       if(!result.value.trip){missingTripRecords++;continue;}
+       trips[result.value.tripId]={...result.value.trip,tripId:result.value.tripId};
+      }
+      if(authGeneration!==authStateGeneration||!isAdminWorkspaceActive())return {stale:true};
+      tripsAvailable=true;
+      todayTripEventsComplete=todayEntries.length<=todayLimit&&tripReadFailures===0&&missingTripRecords===0;
+      const recentIds=new Set(entries.slice(0,6).map(item=>item.tripId));
+      activityAvailable=recentIds.size===0||[...recentIds].some(id=>Boolean(trips[id]));
+      if(activeTripId){
+       const activeTrip=trips[activeTripId];
+       activeTripsAvailable=Boolean(activeTrip);
+       activeTripsCount=activeTrip?(['accepted','in_progress'].includes(String(activeTrip.status||''))?1:0):null;
+      }else{
+       activeTripsCount=0;
+      }
+      tripDataScope='Fuente: bandeja administrativa del coche 144. '+entries.length+' registros indexados; '+todayRequestsCount+' solicitudes creadas hoy; '+selectedEntries.length+' viajes consultados. No representa la actividad total de los cuatro coches.';
+      if(todayEntries.length>todayLimit)tripDataScope+=' Hay más de '+todayLimit+' solicitudes hoy: los estados de finalización/rechazo se muestran como parciales.';
+      if(tripReadFailures||missingTripRecords)tripDataScope+=' Lecturas incompletas: '+tripReadFailures+' errores y '+missingTripRecords+' registros sin viaje asociado.';
      }catch(error){
       pendingRequestsAvailable=false;
-      diagnostics.mark('admin.overview.pending-inbox.read.error',{code:error?.code||'',name:error?.name||'Error'});
-      console.warn('No se pudieron consultar las solicitudes pendientes del coche 144:',error);
+      tripsAvailable=false;
+      activityAvailable=false;
+      todayTripEventsComplete=false;
+      activeTripsAvailable=false;
+      diagnostics.mark('admin.overview.inbox.read.error',{code:error?.code||'',name:error?.name||'Error'});
+      console.warn('No se pudo consultar la bandeja administrativa del coche 144:',error);
      }
      if(authGeneration!==authStateGeneration||!isAdminWorkspaceActive())return {stale:true};
      return {
-      cars:initial.map(item=>{const car=cars[item.id]||{};return {id:item.id,status:car.status||'desconectado',until:car.until||null,online:car.online===true}}),
-      trips,
-      tripsAvailable,
-      pendingRequests,
-      pendingRequestsAvailable,
+      cars:initial.map(item=>{const car=cars[item.id]||{};return {id:item.id,status:car.status||'desconectado',until:car.until||null,online:car.online===true,activeTripId:car.activeTripId||null}}),
+      trips,tripsAvailable,pendingRequests,pendingRequestsAvailable,
+      pendingRequestsCount:pendingRequests.length,todayRequestsCount,activeTripsCount,activeTripsAvailable,
+      todayTripEventsComplete,activityAvailable,tripDataScope,tripReadFailures,missingTripRecords,
       loadedAt:Date.now()
      };
     },

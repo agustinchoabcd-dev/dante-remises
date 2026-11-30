@@ -82,6 +82,7 @@ export async function activate(context) {
       await unmountAdmin();
       stopPassenger();
       suspendDriver();
+      context.unloadRoleMount?.("driver");
       context.stopDriverInbox?.();
       context.setAllRolesMode?.(keepAllRoles);
       context.setWorkspaceRole?.("passenger");

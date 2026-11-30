@@ -28,7 +28,7 @@ function sameLocalDay(value, now) {
     && date.getDate() === now.getDate();
 }
 
-export function buildAdminOverviewModel({ cars = [], trips = {}, now = Date.now() } = {}) {
+export function buildAdminOverviewModel({ cars = [], trips = {}, now = Date.now(), todayRequestsCount = null, activeTripsCount = null } = {}) {
   const current = new Date(now);
   const carRows = Array.isArray(cars) ? cars : Object.values(cars || {});
   const fleet = { free: 0, busy: 0, outOfService: 0, disconnected: 0, total: carRows.length };
@@ -67,8 +67,8 @@ export function buildAdminOverviewModel({ cars = [], trips = {}, now = Date.now(
   return {
     fleet,
     stats: {
-      todayTrips: todayTrips.length,
-      activeTrips: activeTrips.length,
+      todayTrips: Number.isFinite(todayRequestsCount) ? Math.max(0, Math.floor(todayRequestsCount)) : todayTrips.length,
+      activeTrips: Number.isFinite(activeTripsCount) ? Math.max(0, Math.floor(activeTripsCount)) : activeTrips.length,
       completedToday: completedToday.length,
       rejectedToday: rejectedToday.length
     },

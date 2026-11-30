@@ -97,6 +97,9 @@ test("summary is data-driven and does not contain invented fleet or trip totals"
   const module = await readFile(new URL("./admin/sections/overview.mjs", import.meta.url), "utf8");
   assert.match(html, /id="adminOverviewFree"/);
   assert.match(html, /id="adminOverviewTodayTrips"/);
+  assert.match(html, /id="adminOverviewActivityMeta"/);
+  assert.match(module, /tripDataScope/);
+  assert.match(module, /todayTripEventsComplete/);
   assert.match(module, /loadAdminOverviewData/);
   assert.doesNotMatch(html, /4 vehículos registrados|[0-9]+ viajes hoy/);
   assert.match(html, /data-admin-go="staff"/);
@@ -163,4 +166,23 @@ test("role activation receives setWorkspaceRole so admin workspace visibility st
   assert.match(html, /body\.admin-workspace-active #roleViewMount #inicio/);
   assert.match(adminRole, /context\.setWorkspaceRole\?\.\("admin"\)/);
   assert.match(adminRole, /context\.setWorkspaceRole\?\.\("driver"\)/);
+});
+
+
+test("operational health exposes expandable diagnostic panels with per-panel copy and lifecycle cleanup", async () => {
+  const html = await readFile(new URL("./views/admin/health.html", import.meta.url), "utf8");
+  const shell = await readFile(new URL("./views/admin/shell.html", import.meta.url), "utf8");
+  const module = await readFile(new URL("./admin/sections/health.mjs", import.meta.url), "utf8");
+  const index = await readFile(new URL("./index.html", import.meta.url), "utf8");
+  assert.match(html, /id="adminOperationalHealthContent"/);
+  assert.match(shell, /\.admin-health-card/);
+  assert.match(index, /data-health-panel/);
+  assert.match(index, /data-health-report/);
+  for (const panel of ["connectivity", "firebase", "fleet-gps", "notifications", "errors", "performance"]) {
+    assert.ok(index.includes("panel('" + panel + "'"), "Missing health panel: " + panel);
+  }
+  assert.match(module, /data-health-copy/);
+  assert.match(module, /clipboard\.writeText/);
+  assert.match(module, /execCommand\?\.\("copy"\)/);
+  assert.match(module, /removeEventListener\("click", onContentClick\)/);
 });

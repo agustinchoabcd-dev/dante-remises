@@ -33,7 +33,7 @@ export function mount({ root, openSection, loadAdminOverviewData }) {
     handlers.push([button, handler]);
   });
 
-  function renderActivity(items, available) {
+  function renderActivity(items, available, scope = "") {
     if (!activityList) return;
     activityList.replaceChildren();
     if (!available) {
@@ -41,7 +41,7 @@ export function mount({ root, openSection, loadAdminOverviewData }) {
       return;
     }
     if (!items.length) {
-      activityList.append(node(document, "div", "admin-empty", "Todavía no hay viajes registrados."));
+      activityList.append(node(document, "div", "admin-empty", "No hay actividad reciente disponible en la bandeja consultada."));
       return;
     }
     for (const item of items) {
@@ -88,7 +88,7 @@ export function mount({ root, openSection, loadAdminOverviewData }) {
       if (typeof loadAdminOverviewData !== "function") throw new Error("No está disponible la consulta de datos del resumen.");
       const data = await loadAdminOverviewData();
       if (disposed || version !== requestVersion || data?.stale) return;
-      const model = buildAdminOverviewModel({ cars: data.cars, trips: data.trips, now: data.loadedAt || Date.now() });
+      const model = buildAdminOverviewModel({ cars: data.cars, trips: data.trips, now: data.loadedAt || Date.now(), todayRequestsCount: data.todayRequestsCount, activeTripsCount: data.activeTripsCount });
       setValue(root, "#adminOverviewFree", model.fleet.free);
       setValue(root, "#adminOverviewBusy", model.fleet.busy);
       setValue(root, "#adminOverviewOut", model.fleet.outOfService);
@@ -96,19 +96,23 @@ export function mount({ root, openSection, loadAdminOverviewData }) {
       const available = data.tripsAvailable !== false;
       const pendingAvailable = data.pendingRequestsAvailable !== false;
       const pendingCount = Array.isArray(data.pendingRequests) ? data.pendingRequests.length : model.pendingRequests;
-      const values = available ? model.stats : { todayTrips: "—", activeTrips: "—", completedToday: "—", rejectedToday: "—" };
+      const values = available ? { ...model.stats } : { todayTrips: "—", activeTrips: "—", completedToday: "—", rejectedToday: "—" };
+      if (data.todayTripEventsComplete === false) { values.completedToday = "—"; values.rejectedToday = "—"; }
+      if (data.activeTripsAvailable === false) values.activeTrips = "—";
       setValue(root, "#adminOverviewTodayTrips", values.todayTrips);
       setValue(root, "#adminOverviewActiveTrips", values.activeTrips);
       setValue(root, "#adminOverviewCompletedTrips", values.completedToday);
       setValue(root, "#adminOverviewRejectedTrips", values.rejectedToday);
-      setValue(root, "#adminOverviewStatsMeta", available ? "Solicitudes por fecha de creación; viajes activos por estado; finalizados y rechazados por fecha de cambio de estado." : "El historial y las estadísticas completas requieren un índice de viajes compatible con las reglas actuales. Las solicitudes pendientes se consultan por la bandeja del coche 144.");
+      setValue(root, "#adminOverviewStatsMeta", available ? (data.tripDataScope || "Datos disponibles de la bandeja administrativa del coche 144.") + (data.todayTripEventsComplete === false ? " Los resultados de finalizados/rechazados de hoy son parciales y se muestran como no disponibles." : "") : "No se pudo consultar la bandeja administrativa del coche 144.");
       renderAttention(pendingCount, pendingAvailable);
-      renderActivity(model.activity, available);
+      renderActivity(model.activity, available && data.activityAvailable !== false);
+      setValue(root, "#adminOverviewActivityMeta", data.tripDataScope || "Actividad limitada a los viajes accesibles desde la bandeja administrativa del coche 144.");
       setValue(root, "#adminOverviewUpdatedAt", "Última actualización: " + formatAdminOverviewTime(data.loadedAt));
     } catch (error) {
       if (!disposed && version === requestVersion) {
         renderAttention(0, false);
         renderActivity([], false);
+        setValue(root, "#adminOverviewActivityMeta", "No se pudo consultar la fuente de actividad.");
         setValue(root, "#adminOverviewStatsMeta", "No se pudieron cargar las estadísticas.");
         setValue(root, "#adminOverviewUpdatedAt", "No se pudo actualizar el resumen. " + (error?.message || "Error de consulta."));
         console.error("No se pudo actualizar el resumen administrativo:", error);
