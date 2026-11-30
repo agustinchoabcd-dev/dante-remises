@@ -20,6 +20,8 @@ test("trip history is read-only and uses filters over the real trip model", asyn
   const model = await readFile(new URL("./admin/trips-state.mjs", import.meta.url), "utf8");
   assert.match(html, /id="adminTripHistorySearch"/);
   assert.match(html, /id="adminTripHistoryStatus"/);
+  assert.match(html, /id="adminTripHistoryScope"/);
+  assert.match(module, /tripDataScope/);
   assert.match(module, /loadAdminOverviewData/);
   assert.match(model, /createdAt/);
   assert.match(model, /updatedAt/);

@@ -527,8 +527,8 @@ test("admin workspace transitions detach the car-144 driver inbox outside the dr
   const passengerTransition = adminModule.slice(passengerStart, passengerEnd);
   assert.ok(operatorTransition.indexOf("context.stopDriverInbox?.()") >= 0);
   assert.ok(operatorTransition.indexOf("context.stopDriverInbox?.()") < operatorTransition.indexOf('await import("./operator.mjs")'));
-  assert.ok(passengerTransition.indexOf("context.suspendDriverWorkspace?.()") >= 0);
-  assert.ok(passengerTransition.indexOf('context.unloadRoleMount?.("driver")') > passengerTransition.indexOf("context.suspendDriverWorkspace?.()"));
+  assert.ok(passengerTransition.indexOf("suspendDriver();") >= 0);
+  assert.ok(passengerTransition.indexOf('context.unloadRoleMount?.("driver")') > passengerTransition.indexOf("suspendDriver();"));
   assert.ok(passengerTransition.indexOf('context.unloadRoleMount?.("driver")') < passengerTransition.indexOf('await import("./passenger.mjs")'));
   assert.ok(passengerTransition.indexOf("context.stopDriverInbox?.()") >= 0);
   assert.ok(passengerTransition.indexOf("context.stopDriverInbox?.()") < passengerTransition.indexOf('await import("./passenger.mjs")'));

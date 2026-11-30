@@ -33,7 +33,7 @@ export function mount({ root, openSection, loadAdminOverviewData }) {
     handlers.push([button, handler]);
   });
 
-  function renderActivity(items, available, scope = "") {
+  function renderActivity(items, available) {
     if (!activityList) return;
     activityList.replaceChildren();
     if (!available) {
