@@ -315,4 +315,15 @@
 .admin-health-check-copy small{font-size:11px;color:#687b6e;line-height:1.4}
 .admin-health-full-report{display:none}
 @media(max-width:560px){.admin-health-dashboard{padding:13px;border-radius:16px}.admin-health-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-health-hero h3{font-size:17px}.admin-health-toolbar .admin-health-action{flex:1 1 100%}}
+
+.admin-health-timeline{display:grid;gap:7px;padding-top:10px;border-top:1px solid #dce9df}
+.admin-health-timeline h4{margin:0;color:#244b33;font-size:12px}
+.admin-health-timeline-empty{margin:0;color:#728176;font-size:11px}
+.admin-health-timeline-row{display:grid;grid-template-columns:9px minmax(0,1fr) auto;align-items:start;gap:9px;padding:8px 10px;border:1px solid #e0eae3;border-radius:11px;background:#fff}
+.admin-health-timeline-dot{width:8px;height:8px;margin-top:5px;border-radius:50%;background:#d49a1b}
+.admin-health-timeline-dot[data-state=bad]{background:#c43a3a}
+.admin-health-timeline-copy{display:grid;gap:2px;min-width:0}
+.admin-health-timeline-copy strong{font-size:11px;color:#203b2b;text-transform:capitalize;overflow-wrap:anywhere}
+.admin-health-timeline-copy small{font-size:10px;color:#687b6e;overflow-wrap:anywhere}
+.admin-health-timeline-row time{font-size:10px;color:#687b6e;font-variant-numeric:tabular-nums}
 </style>

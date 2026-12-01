@@ -51,12 +51,12 @@ export function summarizeHealthReports(reports = {}) {
   const status=failures.length?"bad":warnings.length||pending>0?"warn":"good";
   return {status,label:STATUS_LABELS[status],failures:failures.length,warnings:warnings.length,pendingEvents:pending,sections:entries.length};
 }
-export function buildHealthExport({reports={},performance=[],gpsQuality={},checks=[],diagnostics=[]}={}) {
+export function buildHealthExport({reports={},performance=[],gpsQuality={},checks=[],diagnostics=[],geocodingCache=null,runtimeInfo={}}={}) {
   return JSON.stringify({
     application:"Dante Remises",capturedAt:new Date().toISOString(),
     scope:"Diagnóstico técnico de esta sesión. No incluye coordenadas, mensajes, documentos ni credenciales.",
     summary:summarizeHealthReports(reports),sections:reports,
-    performance,gpsQuality,checks,
+    performance,gpsQuality,geocodingCache,runtimeInfo,checks,
     recentDiagnosticEvents:diagnostics.slice(-80)
   },null,2);
 }
@@ -86,11 +86,18 @@ export function enhanceAdminHealth(content) {
   const metrics=element(doc,"div","admin-health-metrics");
   const perf=performanceMonitor;
   const gps=summarizeGpsMeasurements(perf.records);
+  const perfSummary=perf.summary();
+  const mapLoad=perfSummary.find(item=>item.name==="map.runtime.load");
+  const geocodingCache=globalThis.window?.DanteGeocoding?.cacheStats||null;
   const metricsData=[
     ["Apartados",summary.sections],
     ["Eventos pendientes",summary.pendingEvents],
     ["GPS aceptados",gps.acceptedFixes],
-    ["Precisión GPS p95",gps.accuracyP95Meters===null?"Sin muestras":"±"+gps.accuracyP95Meters+" m"]
+    ["GPS descartados",gps.rejectedFixes],
+    ["Precisión GPS p95",gps.accuracyP95Meters===null?"Sin muestras":"±"+gps.accuracyP95Meters+" m"],
+    ["Primera señal p50",gps.firstFixP50Ms===null?"Sin muestras":(gps.firstFixP50Ms/1000).toFixed(1)+" s"],
+    ["Carga del mapa p95",mapLoad?Math.round(mapLoad.p95Ms)+" ms":"Sin muestras"],
+    ["Caché de direcciones",geocodingCache?String(geocodingCache.hits)+" aciertos":"Sin uso"]
   ];
   for(const [label,value] of metricsData){const card=element(doc,"div","admin-health-metric");card.append(element(doc,"span","",label),element(doc,"strong","",value));metrics.append(card);}
   dashboard.append(metrics);
@@ -101,8 +108,26 @@ export function enhanceAdminHealth(content) {
   feedback.dataset.healthFeedback="true";dashboard.append(feedback);
   const checksPanel=element(doc,"div","admin-health-check-results");checksPanel.dataset.healthChecks="true";checksPanel.hidden=true;dashboard.append(checksPanel);
   const fullReport=element(doc,"textarea","admin-health-full-report");fullReport.dataset.healthFullReport="true";fullReport.readOnly=true;fullReport.hidden=true;
-  fullReport.value=buildHealthExport({reports,performance:perf.summary(),gpsQuality:gps,diagnostics:diagnostics.snapshot()});
+  const runtimeInfo={build:globalThis.window?.DANTE_BUILD_INFO||null,userAgent:String(globalThis.window?.navigator?.userAgent||"").slice(0,180),platform:globalThis.window?.Capacitor?.getPlatform?.()||"unknown"};
+  const diagnosticEvents=diagnostics.snapshot();
+  fullReport.value=buildHealthExport({reports,performance:perfSummary,gpsQuality:gps,geocodingCache,runtimeInfo,diagnostics:diagnosticEvents});
   dashboard.append(fullReport);
+  const timeline=element(doc,"section","admin-health-timeline");
+  timeline.append(element(doc,"h4","","Eventos relevantes de esta sesión"));
+  const important=diagnosticEvents.filter(item=>/error|offline|unhandled_rejection|firebase\..*error/i.test(item.type)).slice(-6).reverse();
+  if(!important.length)timeline.append(element(doc,"p","admin-health-timeline-empty","No hay incidentes relevantes registrados en esta sesión."));
+  for(const item of important){
+    const row=element(doc,"div","admin-health-timeline-row");
+    const isError=/error|unhandled_rejection/i.test(item.type);
+    const dot=element(doc,"span","admin-health-timeline-dot");dot.dataset.state=isError?"bad":"warn";
+    const detail=element(doc,"div","admin-health-timeline-copy");
+    const label=item.type.replace(/[._]/g," ");
+    const context=[item.details?.name,item.details?.code,item.details?.source].filter(Boolean).join(" · ");
+    detail.append(element(doc,"strong","",label),element(doc,"small","",context||"Evento registrado"));
+    row.append(dot,detail,element(doc,"time","",new Date(item.at).toLocaleTimeString("es-AR")));
+    timeline.append(row);
+  }
+  dashboard.append(timeline);
   content.prepend(dashboard);
   return true;
 }

@@ -31,7 +31,7 @@ test("GPS quality summarizes accuracy, stale fixes, rejected reasons and write l
   assert.equal(result.firstFixP50Ms,2500);assert.deepEqual(result.rejectionReasons,{poorAccuracy:1,stale:1,implausibleJump:0,invalid:0});
 });
 test("full health export includes diagnostics but explicitly excludes precise location and personal content",()=>{
-  const value=buildHealthExport({reports:{connectivity:{status:"good"}},performance:[],gpsQuality:{acceptedFixes:2},checks:[],diagnostics:[{type:"gps.fix.accepted"}]});
+  const value=buildHealthExport({reports:{connectivity:{status:"good"}},performance:[],gpsQuality:{acceptedFixes:2},geocodingCache:{hits:3},runtimeInfo:{platform:"android"},checks:[],diagnostics:[{type:"gps.fix.accepted"}]});
   assert.match(value,/Dante Remises/);assert.match(value,/gpsQuality/);assert.match(value,/No incluye coordenadas/);
   assert.doesNotMatch(value,/"(?:lat|lon|longitude)"\s*:/i);
 });
