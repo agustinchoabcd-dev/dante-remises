@@ -19,7 +19,10 @@ function parseReports(content) {
 function percentile(values, fraction) {
   if (!values.length) return null;
   const sorted = [...values].sort((a,b)=>a-b);
-  return Number(sorted[Math.min(sorted.length-1,Math.ceil(sorted.length*fraction)-1)].toFixed(1));
+  const position = (sorted.length - 1) * fraction;
+  const lower = Math.floor(position), upper = Math.ceil(position);
+  const value = sorted[lower] + (sorted[upper] - sorted[lower]) * (position - lower);
+  return Number(value.toFixed(1));
 }
 export function summarizeGpsMeasurements(records = []) {
   const accepted = records.filter(item=>item.type==="mark"&&item.name==="gps.fix.accepted");

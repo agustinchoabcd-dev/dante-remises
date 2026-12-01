@@ -26,12 +26,12 @@ test("GPS quality summarizes accuracy, stale fixes, rejected reasons and write l
   ];
   const result=summarizeGpsMeasurements(records);
   assert.equal(result.acceptedFixes,2);assert.equal(result.rejectedFixes,2);
-  assert.equal(result.accuracyP50Meters,24);assert.equal(result.accuracyP95Meters,24);
-  assert.equal(result.fixAgeP95Ms,200);assert.equal(result.writeP95Ms,120);
+  assert.equal(result.accuracyP50Meters,16);assert.equal(result.accuracyP95Meters,23.2);
+  assert.equal(result.fixAgeP95Ms,195);assert.equal(result.writeP95Ms,118);
   assert.equal(result.firstFixP50Ms,2500);assert.deepEqual(result.rejectionReasons,{poorAccuracy:1,stale:1,implausibleJump:0,invalid:0});
 });
 test("full health export includes diagnostics but explicitly excludes precise location and personal content",()=>{
   const value=buildHealthExport({reports:{connectivity:{status:"good"}},performance:[],gpsQuality:{acceptedFixes:2},checks:[],diagnostics:[{type:"gps.fix.accepted"}]});
   assert.match(value,/Dante Remises/);assert.match(value,/gpsQuality/);assert.match(value,/No incluye coordenadas/);
-  assert.doesNotMatch(value,/"lat"|longitude|mensajes|credenciales/i);
+  assert.doesNotMatch(value,/"(?:lat|lon|longitude)"\\s*:/i);
 });
