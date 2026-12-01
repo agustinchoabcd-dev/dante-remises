@@ -96,6 +96,21 @@ export function mount({ renderAdminOperationalHealth, root }) {
       } catch (error) { if (feedback) feedback.textContent = String(error?.message || error); }
       return;
     }
+    if (action === "clear-local") {
+      const win = root.ownerDocument.defaultView;
+      const confirmed = win?.confirm?.("Se eliminarán los registros técnicos guardados en este dispositivo para esta sesión, incluidos los eventos pendientes y las mediciones de rendimiento. No se borrará el historial remoto ni ningún viaje, usuario o dato operativo. ¿Continuar?") === true;
+      if (!confirmed) return;
+      const removed = diagnostics.clearLocal();
+      if (removed === false) {
+        if (feedback) feedback.textContent = "Hay una sincronización en curso. Esperá a que termine y volvé a intentar.";
+        return;
+      }
+      performanceMonitor.clear();
+      refresh();
+      const updatedFeedback = content?.querySelector("[data-health-feedback]");
+      if (updatedFeedback) updatedFeedback.textContent = "Registros locales limpiados: " + removed + " eventos y mediciones de rendimiento. No se modificó ningún dato remoto ni operativo.";
+      return;
+    }
     if (action === "sync") {
       actionButton.disabled = true;
       if (feedback) feedback.textContent = "Intentando enviar los eventos pendientes…";
