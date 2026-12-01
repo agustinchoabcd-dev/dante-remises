@@ -66,6 +66,9 @@ function makeAction(doc,label,action,icon) {
   if(icon)button.dataset.icon=icon;
   return button;
 }
+function diagnosticEventsCount(events) {
+  return events.filter(item=>/error|unhandled_rejection|offline/i.test(item.type)).length;
+}
 export function enhanceAdminHealth(content) {
   if(!content)return false;
   const doc=content.ownerDocument;
@@ -89,20 +92,31 @@ export function enhanceAdminHealth(content) {
   const perfSummary=perf.summary();
   const mapLoad=perfSummary.find(item=>item.name==="map.runtime.load");
   const geocodingCache=globalThis.window?.DanteGeocoding?.cacheStats||null;
+  const recentErrors=diagnosticEventsCount(diagnostics.snapshot());
+  const metricState=(kind,value)=> {
+    if(kind==="pending") return value>0?"warn":"good";
+    if(kind==="rejected") return value>0?"warn":"good";
+    if(kind==="accuracy") return value===null?"neutral":value>75?"bad":value>25?"warn":"good";
+    if(kind==="firstFix") return value===null?"neutral":value>20000?"bad":value>10000?"warn":"good";
+    if(kind==="mapLoad") return value===null?"neutral":value>6000?"bad":value>3000?"warn":"good";
+    if(kind==="errors") return value>0?"bad":"good";
+    return value===null?"neutral":"good";
+  };
   const metricsData=[
-    ["Apartados",summary.sections],
-    ["Eventos pendientes",summary.pendingEvents],
-    ["GPS aceptados",gps.acceptedFixes],
-    ["GPS descartados",gps.rejectedFixes],
-    ["Precisión GPS p95",gps.accuracyP95Meters===null?"Sin muestras":"±"+gps.accuracyP95Meters+" m"],
-    ["Primera señal p50",gps.firstFixP50Ms===null?"Sin muestras":(gps.firstFixP50Ms/1000).toFixed(1)+" s"],
-    ["Carga del mapa p95",mapLoad?Math.round(mapLoad.p95Ms)+" ms":"Sin muestras"],
-    ["Caché de direcciones",geocodingCache?String(geocodingCache.hits)+" aciertos":"Sin uso"]
+    ["Apartados",summary.sections,"neutral"],
+    ["Eventos pendientes",summary.pendingEvents,metricState("pending",summary.pendingEvents)],
+    ["Errores de esta sesión",recentErrors,metricState("errors",recentErrors)],
+    ["GPS aceptados",gps.acceptedFixes,metricState("count",gps.acceptedFixes)],
+    ["GPS descartados",gps.rejectedFixes,metricState("rejected",gps.rejectedFixes)],
+    ["Precisión GPS p95",gps.accuracyP95Meters===null?"Sin muestras":"±"+gps.accuracyP95Meters+" m",metricState("accuracy",gps.accuracyP95Meters)],
+    ["Primera señal p50",gps.firstFixP50Ms===null?"Sin muestras":(gps.firstFixP50Ms/1000).toFixed(1)+" s",metricState("firstFix",gps.firstFixP50Ms)],
+    ["Carga del mapa p95",mapLoad?Math.round(mapLoad.p95Ms)+" ms":"Sin muestras",metricState("mapLoad",mapLoad?.p95Ms??null)],
+    ["Caché de direcciones",geocodingCache?String(geocodingCache.hits)+" aciertos":"Sin uso",metricState("cache",geocodingCache?.hits??null)]
   ];
-  for(const [label,value] of metricsData){const card=element(doc,"div","admin-health-metric");card.append(element(doc,"span","",label),element(doc,"strong","",value));metrics.append(card);}
+  for(const [label,value,stateValue] of metricsData){const card=element(doc,"div","admin-health-metric");const number=element(doc,"strong","",value);number.dataset.state=stateValue;card.append(element(doc,"span","",label),number);metrics.append(card);}
   dashboard.append(metrics);
   const toolbar=element(doc,"div","admin-health-toolbar");
-  toolbar.append(makeAction(doc,"Ejecutar comprobaciones","checks","activity"),makeAction(doc,"Reintentar sincronización","sync","refresh-cw"),makeAction(doc,"Copiar informe completo","copy-all","copy"),makeAction(doc,"Descargar informe JSON","download","download"));
+  toolbar.append(makeAction(doc,"Ejecutar comprobaciones","checks","activity"),makeAction(doc,"Reintentar sincronización","sync","refresh-cw"),makeAction(doc,"Limpiar registros locales","clear-local","trash-2"),makeAction(doc,"Copiar informe completo","copy-all","copy"),makeAction(doc,"Descargar informe JSON","download","download"));
   dashboard.append(toolbar);
   const feedback=element(doc,"p","admin-health-feedback","Las comprobaciones son locales y de solo lectura; el reintento solo envía la cola de diagnósticos ya existente.");
   feedback.dataset.healthFeedback="true";dashboard.append(feedback);
@@ -142,11 +156,12 @@ export async function runLocalChecks(doc,content) {
   checks.push({label:"API de geolocalización",status:geolocationAvailable?"good":"bad",detail:geolocationAvailable?"El puente de ubicación está disponible.":"No se encontró un proveedor de geolocalización."});
   let permission="unknown";
   try { permission=(await nav.permissions?.query?.({name:"geolocation"}))?.state||"unknown"; } catch {}
-  checks.push({label:"Permiso de ubicación",status:permission==="denied"?"bad":permission==="granted"?"good":"warn",detail:"Estado informado por Android/WebView: "+permission+". Esta consulta no solicita permisos."});
+  checks.push({label:"Estado web del permiso de ubicación",status:permission==="denied"?"bad":permission==="granted"?"good":"neutral",detail:permission==="prompt"?"Android/WebView informa “prompt”. No equivale a una denegación; esta consulta solo lee el estado web.": "Estado informado por Android/WebView: "+permission+"."});
   const gpsStarted=performance.now();
   try {
     const permitted=await requestPreciseLocationPermission();
-    if(!permitted) checks.push({label:"Prueba GPS real",status:"warn",detail:"No se concedió el permiso de ubicación precisa. No se obtuvo ni guardó una posición."});
+    checks.push({label:"Permiso nativo de ubicación precisa",status:permitted?"good":"warn",detail:permitted?"Capacitor confirmó el permiso de ubicación precisa.":"Capacitor no confirmó el permiso de ubicación precisa."});
+    if(!permitted) checks.push({label:"Prueba GPS real",status:"warn",detail:"No se obtuvo permiso de ubicación precisa. No se obtuvo ni guardó una posición."});
     else {
       const position=await new Promise((resolve,reject)=>getCurrentPosition(resolve,reject,{enableHighAccuracy:true,maximumAge:0,timeout:20000}));
       const accuracy=Number(position?.coords?.accuracy);
