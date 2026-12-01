@@ -42,6 +42,19 @@ body.chat-screen-open #chat .chatcompose{flex:0 0 auto!important;padding-bottom:
 body.chat-screen-open #chat .chat-peer-menu{position:fixed!important;top:calc(env(safe-area-inset-top) + 68px)!important;left:12px!important;right:12px!important;max-height:60dvh!important;overflow:auto!important}
 body.chat-screen-open #chat .chatbox,body.chat-screen-open #chat .chatbox *{transform:none!important}
 body.chat-screen-open .image-lightbox{z-index:10002!important}
+
+/* Pulido visual general: jerarquía, contraste, foco y respuesta táctil. */
+:root{--surface-elevated:#fff;--focus-ring:#15803d66;--shadow-soft:0 5px 18px rgba(16,36,24,.07)}
+.card,.choice-card,.driver-choice,.chatbox{box-shadow:var(--shadow-soft);border-color:#dce6df}
+.card,.choice-card,.driver-choice{border-radius:18px}
+button{min-height:40px;transition:transform .14s ease,box-shadow .14s ease,background-color .14s ease}
+button:active:not(:disabled){transform:translateY(1px)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+button:disabled{cursor:not-allowed;opacity:.58}
+.field select,.field input,.field textarea{border-color:#cbd8ce;border-radius:12px;transition:border-color .15s ease,box-shadow .15s ease}
+.field select:focus,.field input:focus,.field textarea:focus{border-color:#198754;box-shadow:0 0 0 3px #19875418;outline:none}
+.status{letter-spacing:.01em}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 </style>
 <style>
 .real-map{height:340px;border:1px solid #d5dfd8;border-radius:14px;overflow:hidden;margin:10px 0 14px;z-index:0}.map-search-results{position:relative;z-index:1001;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 20px #0002;max-height:190px;overflow:auto}.map-search-results button{display:block;width:100%;text-align:left;background:#fff;color:var(--ink);border-radius:0;border-bottom:1px solid var(--line);font-size:13px;font-weight:500}.map-search-results button:last-child{border-bottom:0}.map-search-results button:hover{background:#eef8f1}.map-tools{display:flex;gap:8px;flex-wrap:wrap}.map-tools button.active{background:#147342;color:#fff}.map-meta{background:#f7faf8;border:1px solid var(--line);padding:10px 12px;border-radius:10px;font-size:13px;margin:8px 0}.trip-request{border:1px solid #f2d49b;background:#fffaf0;border-radius:12px;padding:13px;margin:10px 0}.trip-request .actions{margin-top:8px}.trip-status{font-weight:750;color:#176b3a}.leaflet-container,.mapboxgl-map{font:inherit}.leaflet-control-attribution,.mapboxgl-ctrl-attrib{font-size:10px!important}.mapboxgl-ctrl-group{border-radius:10px!important;overflow:hidden;box-shadow:0 2px 10px #0003!important}.mapboxgl-ctrl-group button{min-width:30px;min-height:30px;padding:0}.driver-location-note{font-size:12px;color:var(--muted);margin:8px 0}
@@ -1035,7 +1048,7 @@ bindRoleDom('backToDrivers','click',()=>{const tripScreen=byId('passengerTripScr
 async function initRealMap(){
  const generation=passengerViewGeneration;
  try{
-  await ensureMapRuntime();
+  const mapLoadStarted=performance.now();await ensureMapRuntime();perf.record('map.runtime.load',mapLoadStarted,performance.now(),{mapbox:window.mapboxgl?1:0,leaflet:window.L?1:0});
   if(generation!==passengerViewGeneration||!isPassengerWorkspaceActive()||!byId('realMap'))return false;
   if(!window.DanteMap||!window.DanteGeocoding||(!window.L&&!window.mapboxgl))throw new Error('MAP_RUNTIME_UNAVAILABLE');
   if(!realMap){
@@ -1100,8 +1113,8 @@ bindRoleDom('useMyLocation','click',async()=>{
 });
 bindRoleDom('pickOrigin','click',()=>{mapPickMode='origin';byId('pickOrigin').classList.add('active');byId('pickDestination').classList.remove('active');notify('Tocá el mapa para marcar el origen.')});bindRoleDom('pickDestination','click',()=>{mapPickMode='destination';byId('pickDestination').classList.add('active');byId('pickOrigin').classList.remove('active');notify('Tocá el mapa para marcar el destino.')});
 let passengerRouteRequestVersion=0;
-async function updateRoute(){if(!originPoint||!destinationPoint){byId('routeSummary').textContent='Elegí el origen y el destino para calcular el recorrido.';return}const requestVersion=++passengerRouteRequestVersion,generation=passengerViewGeneration;const points=[{lat:originPoint.lat,lon:originPoint.lon},{lat:destinationPoint.lat,lon:destinationPoint.lon}];try{const route=await window.DanteMap.getDrivingRoute(points);if(requestVersion!==passengerRouteRequestVersion||generation!==passengerViewGeneration||!isPassengerWorkspaceActive()||!realMap)return;if(routeLayer)realMap.removeLayer(routeLayer);routeLayer=realMap.addRoute('passenger-route',route.geometry,{color:'#168447',weight:6,opacity:.85});realMap.fitGeometry(route.geometry,.15);byId('routeSummary').textContent=`Recorrido estimado: ${(route.distance/1000).toFixed(1)} km · ${Math.max(1,Math.round(route.duration/60))} min · ${route.provider} (estimación de ruta, no de espera del remis).`}catch(err){if(requestVersion!==passengerRouteRequestVersion||generation!==passengerViewGeneration)return;console.error(err);byId('routeSummary').textContent='No se pudo calcular la ruta. Podés continuar si ambos puntos están seleccionados.';}}
-function watchSelectedDriver(carId){stopPassengerLocationWatch();if(liveLocationUnsub){liveLocationUnsub();liveLocationUnsub=null}const generation=passengerViewGeneration;liveLocationUnsub=onValue(ref(db,'driverLocations/'+carId),snap=>{if(generation!==passengerViewGeneration||!isPassengerWorkspaceActive()||selectedPassengerDriver!==carId)return;const loc=snap.val();if(loc&&cars[carId]?.online&&cars[carId]?.status==='libre'&&Date.now()-Number(loc.updatedAt||0)<45000){showDriverMarker(loc);if(byId('driverLocationNote'))byId('driverLocationNote').textContent='Ubicación en vivo del coche '+carId+' mientras figura Libre.'}else{if(selectedCarMarker&&realMap){realMap.removeLayer(selectedCarMarker);selectedCarMarker=null}if(byId('driverLocationNote'))byId('driverLocationNote').textContent='El coche no está compartiendo ubicación en este momento.'}},err=>console.warn('No se pudo leer la ubicación pública',err));}
+async function updateRoute(){if(!originPoint||!destinationPoint){byId('routeSummary').textContent='Elegí el origen y el destino para calcular el recorrido.';return}const requestVersion=++passengerRouteRequestVersion,generation=passengerViewGeneration;const points=[{lat:originPoint.lat,lon:originPoint.lon},{lat:destinationPoint.lat,lon:destinationPoint.lon}];try{const routeStartedAt=performance.now(),route=await window.DanteMap.getDrivingRoute(points);perf.record('map.route.calculate',routeStartedAt,performance.now(),{distanceMeters:Number(route.distance)||0});if(requestVersion!==passengerRouteRequestVersion||generation!==passengerViewGeneration||!isPassengerWorkspaceActive()||!realMap)return;if(routeLayer)realMap.removeLayer(routeLayer);routeLayer=realMap.addRoute('passenger-route',route.geometry,{color:'#168447',weight:6,opacity:.85});realMap.fitGeometry(route.geometry,.15);byId('routeSummary').textContent=`Recorrido estimado: ${(route.distance/1000).toFixed(1)} km · ${Math.max(1,Math.round(route.duration/60))} min · ${route.provider} (estimación de ruta, no de espera del remis).`}catch(err){if(requestVersion!==passengerRouteRequestVersion||generation!==passengerViewGeneration)return;console.error(err);byId('routeSummary').textContent='No se pudo calcular la ruta. Podés continuar si ambos puntos están seleccionados.';}}
+function watchSelectedDriver(carId){stopPassengerLocationWatch();if(liveLocationUnsub){liveLocationUnsub();liveLocationUnsub=null}const generation=passengerViewGeneration;liveLocationUnsub=onValue(ref(db,'driverLocations/'+carId),snap=>{if(generation!==passengerViewGeneration||!isPassengerWorkspaceActive()||selectedPassengerDriver!==carId)return;const loc=snap.val();if(loc&&cars[carId]?.online&&cars[carId]?.status==='libre'&&Number.isFinite(Number(loc.accuracy))&&Number(loc.accuracy)<=100&&Date.now()-Number(loc.updatedAt||0)<45000){showDriverMarker(loc);if(byId('driverLocationNote'))byId('driverLocationNote').textContent='Ubicación en vivo del coche '+carId+' mientras figura Libre.'}else{if(selectedCarMarker&&realMap){realMap.removeLayer(selectedCarMarker);selectedCarMarker=null}if(byId('driverLocationNote'))byId('driverLocationNote').textContent='El coche no está compartiendo ubicación en este momento.'}},err=>console.warn('No se pudo leer la ubicación pública',err));}
 async function calculateTripAlertRoadDistances(carId,origin,destination){
  const result={originDistanceMeters:null,destinationDistanceMeters:null};let driverLocation=null;
  try{const snapshot=await get(ref(db,'driverLocations/'+carId)),candidate=snapshot.val(),age=Date.now()-Number(candidate?.updatedAt||0),accuracy=Number(candidate?.accuracy);if(candidate&&age>=0&&age<45000&&Number.isFinite(Number(candidate.lat))&&Number.isFinite(Number(candidate.lon))&&(!Number.isFinite(accuracy)||accuracy<=200))driverLocation={lat:Number(candidate.lat),lon:Number(candidate.lon)}}catch(error){console.warn('No se pudo leer el GPS reciente del coche para la alerta:',error?.code||error?.name||'Error')}
@@ -2136,13 +2149,13 @@ async function startDriverGps(){
    return;
   }
   const watchOptions={enableHighAccuracy:true,maximumAge:5000,timeout:20000,interval:2500,minimumUpdateInterval:1500,enableLocationFallback:true};
-  let watchId=null;
+  let watchId=null;const gpsAcquisitionStartedAt=performance.now();let firstGpsFixRecorded=false;
   const onPosition=async pos=>{
    if(watchId===null||driverWatchId!==watchId||gpsGeneration!==driverGpsGeneration||currentUser?.uid!==gpsUid||currentRole?.role!==gpsRole||(['driver','admin'].includes(gpsRole)&&!driverWantsOnline&&!activeTripId))return;
    const now=Date.now();
    const validated=validateDriverLocationFix(pos,{previous:latestDriverLocation,now,maxAccuracyMeters:100,maxAgeMs:30_000,maxSpeedMetersPerSecond:70});
    if(!validated.accepted){
-    perf.mark('gps.fix.rejected',{accuracyMeters:validated.accuracyMeters??0,ageMs:validated.ageMs??0});
+    perf.mark('gps.fix.rejected',{accuracyMeters:validated.accuracyMeters??0,ageMs:validated.ageMs??0,reasonCode:validated.reason==='poor_accuracy'?1:validated.reason==='stale_fix'?2:validated.reason==='implausible_jump'?3:4});
     if(byId('driverGpsStatus')){
      byId('driverGpsStatus').textContent=validated.reason==='poor_accuracy'
       ?'GPS buscando precisión · señal actual ±'+Math.round(validated.accuracyMeters||0)+' m'
@@ -2153,7 +2166,7 @@ async function startDriverGps(){
    const loc=validated.location;
    driverGpsRetryAttempts=0;
    if(driverGpsRetryTimer!==null){window.clearTimeout(driverGpsRetryTimer);driverGpsRetryTimer=null}
-   perf.mark('gps.fix.accepted',{accuracyMeters:loc.accuracy,ageMs:validated.ageMs});
+   if(!firstGpsFixRecorded){firstGpsFixRecorded=true;perf.record('gps.fix.first',gpsAcquisitionStartedAt,performance.now(),{accuracyMeters:loc.accuracy,ageMs:validated.ageMs});}perf.mark('gps.fix.accepted',{accuracyMeters:loc.accuracy,ageMs:validated.ageMs});
    if(byId('driverGpsStatus'))byId('driverGpsStatus').textContent='GPS activo · precisión ±'+loc.accuracy+' m';
    const carId=currentDriverCarId(),car=cars[carId];
    updateDriverHomeLocation(loc);
