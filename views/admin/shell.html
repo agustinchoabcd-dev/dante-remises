@@ -286,44 +286,49 @@
 .admin-visual-diagnostic textarea{width:100%;min-height:220px;resize:vertical;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2,#f4f7f5);color:var(--ink);font:11px/1.45 ui-monospace,monospace;white-space:pre}
 @media(max-width:520px){.admin-diagnostic-actions{width:100%}.admin-diagnostic-actions button{width:100%}.admin-visual-diagnostic-head{align-items:stretch}.admin-visual-diagnostic-head>button{flex:0 0 auto}}
 
-/* Salud operativa: panel técnico compacto, legible y adaptable a móvil. */
-.admin-health-dashboard{grid-column:1/-1;display:grid;gap:12px;padding:16px;border:1px solid #d6e8dc;border-radius:20px;background:linear-gradient(145deg,#f7fcf8 0%,#edf7f0 100%);box-shadow:0 8px 24px #12351e0b}
+/* Salud operativa: hereda los tokens del tema global (claro/oscuro). */
+.admin-health-dashboard{grid-column:1/-1;display:grid;gap:12px;padding:16px;border:1px solid var(--line);border-radius:20px;background:var(--surface-2);color:var(--ink);box-shadow:0 8px 24px rgba(0,0,0,.10)}
 .admin-health-hero{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
 .admin-health-hero-copy{min-width:0}
-.admin-health-kicker{display:block;color:#28734a;font-size:10px;font-weight:850;letter-spacing:.12em}
-.admin-health-hero h3{margin:4px 0;font-size:19px;letter-spacing:-.025em;color:#173b27}
-.admin-health-hero p{margin:0;color:#567060;font-size:12px}
-.admin-health-overall-status{flex:0 0 auto;padding:7px 12px;border-radius:999px;background:#d9f4e1;color:#176b3a;font-size:12px;font-weight:800}
-.admin-health-overall-status[data-state=warn]{background:#fff1c9;color:#8a5700}
-.admin-health-overall-status[data-state=bad]{background:#fee2e2;color:#a32121}
-.admin-health-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.admin-health-metric{min-width:0;padding:11px;border:1px solid #dce9df;border-radius:13px;background:#ffffffc9}
-.admin-health-metric span{display:block;color:#64756a;font-size:10px;font-weight:700}
-.admin-health-metric strong{display:block;margin-top:4px;color:#173b27;font-size:19px;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.admin-health-kicker{display:block;color:var(--accent);font-size:10px;font-weight:850;letter-spacing:.12em}
+.admin-health-hero h3{margin:4px 0;font-size:19px;letter-spacing:-.025em;color:var(--ink)}
+.admin-health-hero p{margin:0;color:var(--muted);font-size:12px}
+.admin-health-overall-status{flex:0 0 auto;padding:7px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--green);font-size:12px;font-weight:800}
+.admin-health-overall-status[data-state=warn]{background:color-mix(in srgb,var(--amber) 13%,var(--surface));color:var(--amber)}
+.admin-health-overall-status[data-state=bad]{background:color-mix(in srgb,var(--red) 13%,var(--surface));color:var(--red)}
+.admin-health-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.admin-health-metric{min-width:0;padding:11px;border:1px solid var(--line);border-radius:13px;background:var(--surface)}
+.admin-health-metric span{display:block;color:var(--muted);font-size:10px;font-weight:700}
+.admin-health-metric strong{display:block;margin-top:4px;color:var(--ink);font-size:19px;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.admin-health-metric strong[data-state=good]{color:var(--green)}
+.admin-health-metric strong[data-state=warn]{color:var(--amber)}
+.admin-health-metric strong[data-state=bad]{color:var(--red)}
+.admin-health-metric strong[data-state=neutral]{color:var(--muted)}
 .admin-health-toolbar{display:flex;gap:8px;flex-wrap:wrap}
-.admin-health-action{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:9px 12px;border:1px solid #c9dfd0;border-radius:11px;background:#fff;color:#205b39;font-size:12px;font-weight:800}
-.admin-health-action[data-health-action=sync]{background:#176b3a;color:#fff;border-color:#176b3a}
+.admin-health-action{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:9px 12px;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--ink);font-size:12px;font-weight:800}
+.admin-health-action[data-health-action=sync]{background:var(--green);color:#fff;border-color:var(--green)}
+.admin-health-action[data-health-action=clear-local]{border-color:color-mix(in srgb,var(--red) 45%,var(--line));color:var(--red)}
 .admin-health-action:disabled{opacity:.55}
-.admin-health-feedback{margin:0;color:#607469;font-size:11px;line-height:1.45}
-.admin-health-check-results{display:grid;gap:7px;padding-top:10px;border-top:1px solid #dce9df}
-.admin-health-check{display:flex;align-items:flex-start;gap:9px;padding:9px 10px;border:1px solid #e0eae3;border-radius:11px;background:#fff}
-.admin-health-check-dot{width:9px;height:9px;flex:0 0 9px;margin-top:5px;border-radius:50%;background:#15803d}
-.admin-health-check-dot[data-state=warn]{background:#d49a1b}
-.admin-health-check-dot[data-state=bad]{background:#c43a3a}
+.admin-health-feedback{margin:0;color:var(--muted);font-size:11px;line-height:1.45}
+.admin-health-check-results{display:grid;gap:7px;padding-top:10px;border-top:1px solid var(--line)}
+.admin-health-check{display:flex;align-items:flex-start;gap:9px;padding:9px 10px;border:1px solid var(--line);border-radius:11px;background:var(--surface)}
+.admin-health-check-dot{width:9px;height:9px;flex:0 0 9px;margin-top:5px;border-radius:50%;background:var(--green)}
+.admin-health-check-dot[data-state=warn]{background:var(--amber)}
+.admin-health-check-dot[data-state=bad]{background:var(--red)}
+.admin-health-check-dot[data-state=neutral]{background:var(--muted)}
 .admin-health-check-copy{display:grid;gap:2px;min-width:0}
-.admin-health-check-copy strong{font-size:12px;color:#203b2b}
-.admin-health-check-copy small{font-size:11px;color:#687b6e;line-height:1.4}
+.admin-health-check-copy strong{font-size:12px;color:var(--ink)}
+.admin-health-check-copy small{font-size:11px;color:var(--muted);line-height:1.4}
 .admin-health-full-report{display:none}
 @media(max-width:560px){.admin-health-dashboard{padding:13px;border-radius:16px}.admin-health-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-health-hero h3{font-size:17px}.admin-health-toolbar .admin-health-action{flex:1 1 100%}}
-
-.admin-health-timeline{display:grid;gap:7px;padding-top:10px;border-top:1px solid #dce9df}
-.admin-health-timeline h4{margin:0;color:#244b33;font-size:12px}
-.admin-health-timeline-empty{margin:0;color:#728176;font-size:11px}
-.admin-health-timeline-row{display:grid;grid-template-columns:9px minmax(0,1fr) auto;align-items:start;gap:9px;padding:8px 10px;border:1px solid #e0eae3;border-radius:11px;background:#fff}
-.admin-health-timeline-dot{width:8px;height:8px;margin-top:5px;border-radius:50%;background:#d49a1b}
-.admin-health-timeline-dot[data-state=bad]{background:#c43a3a}
+.admin-health-timeline{display:grid;gap:7px;padding-top:10px;border-top:1px solid var(--line)}
+.admin-health-timeline h4{margin:0;color:var(--ink);font-size:12px}
+.admin-health-timeline-empty{margin:0;color:var(--muted);font-size:11px}
+.admin-health-timeline-row{display:grid;grid-template-columns:9px minmax(0,1fr) auto;align-items:start;gap:9px;padding:8px 10px;border:1px solid var(--line);border-radius:11px;background:var(--surface)}
+.admin-health-timeline-dot{width:8px;height:8px;margin-top:5px;border-radius:50%;background:var(--amber)}
+.admin-health-timeline-dot[data-state=bad]{background:var(--red)}
 .admin-health-timeline-copy{display:grid;gap:2px;min-width:0}
-.admin-health-timeline-copy strong{font-size:11px;color:#203b2b;text-transform:capitalize;overflow-wrap:anywhere}
-.admin-health-timeline-copy small{font-size:10px;color:#687b6e;overflow-wrap:anywhere}
-.admin-health-timeline-row time{font-size:10px;color:#687b6e;font-variant-numeric:tabular-nums}
+.admin-health-timeline-copy strong{font-size:11px;color:var(--ink);text-transform:capitalize;overflow-wrap:anywhere}
+.admin-health-timeline-copy small{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
+.admin-health-timeline-row time{font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
 </style>
