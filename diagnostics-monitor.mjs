@@ -211,6 +211,15 @@ export function createDiagnosticsMonitor({
     configure,
     mark,
     flush,
+    clearLocal() {
+      if (inFlight) return false;
+      const removed = events.length;
+      events.length = 0;
+      uploadedRevision = revision;
+      lastUploadStatus = "cleared_local";
+      lastUploadError = "";
+      return removed;
+    },
     sessionId,
     startedAt,
     snapshot: () => events.map(event => ({ ...event, details: { ...event.details } })),
