@@ -161,3 +161,18 @@ test("unhandled rejection diagnostics capture the actual source file and line",(
  assert.equal(event.details.line,123);
  assert.equal(event.details.column,45);
 });
+
+test("local diagnostics cleanup discards pending events without resetting sequence", () => {
+  const runtime = fakeRuntime();
+  const monitor = createDiagnosticsMonitor({ runtime, now: () => 1_800_000_000_000 });
+  monitor.mark("app.start");
+  monitor.mark("console.error", { name: "TypeError" });
+  assert.equal(monitor.pendingCount, 2);
+  assert.equal(monitor.clearLocal(), 2);
+  assert.equal(monitor.pendingCount, 0);
+  assert.equal(monitor.snapshot().length, 0);
+  assert.equal(monitor.syncStatus, "cleared_local");
+  monitor.mark("app.visibility", { phase: "visible" });
+  assert.equal(monitor.pendingCount, 1);
+  assert.equal(monitor.snapshot()[0].seq, 3);
+});
