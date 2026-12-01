@@ -1,6 +1,8 @@
 import { enhanceAdminHealth, renderChecks, runLocalChecks } from "../health-dashboard.mjs";
 import { diagnostics } from "../../diagnostics-monitor.mjs";
 
+function reportText(content) { return content?.querySelector("[data-health-full-report]")?.value || ""; }
+
 export function mount({ renderAdminOperationalHealth, root }) {
   const button = root.querySelector("#adminHealthRefreshButton");
   const content = root.querySelector("#adminOperationalHealthContent");
@@ -61,7 +63,7 @@ export function mount({ renderAdminOperationalHealth, root }) {
     const action = actionButton.dataset.healthAction;
     const feedback = content?.querySelector("[data-health-feedback]");
     if (action === "copy-all") {
-      const report = content?.querySelector("[data-health-full-report]")?.value || "";
+      const report = reportText(content);
       if (!report) return;
       try {
         const clipboard = root.ownerDocument.defaultView?.navigator?.clipboard;
@@ -76,6 +78,21 @@ export function mount({ renderAdminOperationalHealth, root }) {
         }
         if (feedback) feedback.textContent = "Informe completo copiado.";
       } catch { if (feedback) feedback.textContent = "No se pudo copiar. Abrí el informe y copialo manualmente."; }
+      return;
+    }
+    if (action === "download") {
+      const win = root.ownerDocument.defaultView;
+      try {
+        if (!win?.Blob || !win.URL?.createObjectURL) throw new Error("Descarga no disponible en este entorno.");
+        const blob = new win.Blob([reportText(content)], { type: "application/json;charset=utf-8" });
+        const url = win.URL.createObjectURL(blob);
+        const link = root.ownerDocument.createElement("a");
+        link.href = url;
+        link.download = "dante-remises-diagnostico-" + new Date().toISOString().replace(/[:.]/g, "-") + ".json";
+        root.ownerDocument.body.append(link); link.click(); link.remove();
+        win.setTimeout(() => win.URL.revokeObjectURL(url), 1500);
+        if (feedback) feedback.textContent = "Informe JSON preparado para descargar.";
+      } catch (error) { if (feedback) feedback.textContent = String(error?.message || error); }
       return;
     }
     if (action === "sync") {

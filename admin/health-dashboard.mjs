@@ -51,12 +51,12 @@ export function summarizeHealthReports(reports = {}) {
   const status=failures.length?"bad":warnings.length||pending>0?"warn":"good";
   return {status,label:STATUS_LABELS[status],failures:failures.length,warnings:warnings.length,pendingEvents:pending,sections:entries.length};
 }
-export function buildHealthExport({reports={},performance=[],gpsQuality={},checks=[],diagnostics=[],geocodingCache=null,runtimeInfo={}}={}) {
+export function buildHealthExport({reports={},performance=[],performanceRecords=[],gpsQuality={},checks=[],diagnostics=[],geocodingCache=null,runtimeInfo={}}={}) {
   return JSON.stringify({
     application:"Dante Remises",capturedAt:new Date().toISOString(),
     scope:"Diagnóstico técnico de esta sesión. No incluye coordenadas, mensajes, documentos ni credenciales.",
     summary:summarizeHealthReports(reports),sections:reports,
-    performance,gpsQuality,geocodingCache,runtimeInfo,checks,
+    performance,performanceRecords,gpsQuality,geocodingCache,runtimeInfo,checks,
     recentDiagnosticEvents:diagnostics.slice(-80)
   },null,2);
 }
@@ -102,7 +102,7 @@ export function enhanceAdminHealth(content) {
   for(const [label,value] of metricsData){const card=element(doc,"div","admin-health-metric");card.append(element(doc,"span","",label),element(doc,"strong","",value));metrics.append(card);}
   dashboard.append(metrics);
   const toolbar=element(doc,"div","admin-health-toolbar");
-  toolbar.append(makeAction(doc,"Ejecutar comprobaciones","checks","activity"),makeAction(doc,"Reintentar sincronización","sync","refresh-cw"),makeAction(doc,"Copiar informe completo","copy-all","copy"));
+  toolbar.append(makeAction(doc,"Ejecutar comprobaciones","checks","activity"),makeAction(doc,"Reintentar sincronización","sync","refresh-cw"),makeAction(doc,"Copiar informe completo","copy-all","copy"),makeAction(doc,"Descargar informe JSON","download","download"));
   dashboard.append(toolbar);
   const feedback=element(doc,"p","admin-health-feedback","Las comprobaciones son locales y de solo lectura; el reintento solo envía la cola de diagnósticos ya existente.");
   feedback.dataset.healthFeedback="true";dashboard.append(feedback);
@@ -110,7 +110,7 @@ export function enhanceAdminHealth(content) {
   const fullReport=element(doc,"textarea","admin-health-full-report");fullReport.dataset.healthFullReport="true";fullReport.readOnly=true;fullReport.hidden=true;
   const runtimeInfo={build:globalThis.window?.DANTE_BUILD_INFO||null,userAgent:String(globalThis.window?.navigator?.userAgent||"").slice(0,180),platform:globalThis.window?.Capacitor?.getPlatform?.()||"unknown"};
   const diagnosticEvents=diagnostics.snapshot();
-  fullReport.value=buildHealthExport({reports,performance:perfSummary,gpsQuality:gps,geocodingCache,runtimeInfo,diagnostics:diagnosticEvents});
+  fullReport.value=buildHealthExport({reports,performance:perfSummary,performanceRecords:perf.records.slice(-100),gpsQuality:gps,geocodingCache,runtimeInfo,diagnostics:diagnosticEvents});
   dashboard.append(fullReport);
   const timeline=element(doc,"section","admin-health-timeline");
   timeline.append(element(doc,"h4","","Eventos relevantes de esta sesión"));
