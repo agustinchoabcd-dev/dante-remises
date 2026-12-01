@@ -1,6 +1,6 @@
 import { performanceMonitor } from "../perf-monitor.mjs";
 import { diagnostics } from "../diagnostics-monitor.mjs";
-import { isGeolocationAvailable } from "../native-bridge.js";
+import { getCurrentPosition, isGeolocationAvailable, requestPreciseLocationPermission } from "../native-bridge.js";
 
 const STATUS_LABELS = Object.freeze({good:"Correcto",warn:"Revisar",bad:"Error"});
 function element(doc, tag, className, text) {
@@ -143,6 +143,26 @@ export async function runLocalChecks(doc,content) {
   let permission="unknown";
   try { permission=(await nav.permissions?.query?.({name:"geolocation"}))?.state||"unknown"; } catch {}
   checks.push({label:"Permiso de ubicación",status:permission==="denied"?"bad":permission==="granted"?"good":"warn",detail:"Estado informado por Android/WebView: "+permission+". Esta consulta no solicita permisos."});
+  const gpsStarted=performance.now();
+  try {
+    const permitted=await requestPreciseLocationPermission();
+    if(!permitted) checks.push({label:"Prueba GPS real",status:"warn",detail:"No se concedió el permiso de ubicación precisa. No se obtuvo ni guardó una posición."});
+    else {
+      const position=await new Promise((resolve,reject)=>getCurrentPosition(resolve,reject,{enableHighAccuracy:true,maximumAge:0,timeout:20000}));
+      const accuracy=Number(position?.coords?.accuracy);
+      const ageMs=Math.max(0,Date.now()-Number(position?.timestamp||Date.now()));
+      const elapsedMs=Math.max(0,performance.now()-gpsStarted);
+      if(!Number.isFinite(accuracy)||accuracy<=0) checks.push({label:"Prueba GPS real",status:"warn",detail:"El proveedor no informó una precisión válida."});
+      else {
+        performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{accuracyMeters:accuracy,ageMs});
+        const quality=accuracy<=25?"Alta":accuracy<=75?"Media":"Baja";
+        checks.push({label:"Prueba GPS real",status:accuracy<=25?"good":accuracy<=75?"warn":"bad",detail:"Precisión informada ±"+Math.round(accuracy)+" m ("+quality+") · respuesta "+Math.round(elapsedMs)+" ms · antigüedad "+Math.round(ageMs)+" ms. Coordenadas no guardadas."});
+      }
+    }
+  } catch(error) {
+    const elapsedMs=Math.max(0,performance.now()-gpsStarted);
+    checks.push({label:"Prueba GPS real",status:"bad",detail:"No se obtuvo posición en "+Math.round(elapsedMs)+" ms · "+String(error?.message||error).slice(0,100)});
+  }
   const mapReady=!!win.DanteMap;
   checks.push({label:"Motor cartográfico",status:mapReady?"good":"warn",detail:mapReady?"El motor de mapas ya está cargado.":"Todavía no se cargó; se inicializa cuando una función necesita el mapa."});
   const firebase=reports.firebase?.data?.realtimeDatabase?.connected;

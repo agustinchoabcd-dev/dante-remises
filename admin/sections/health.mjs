@@ -1,4 +1,5 @@
-import { enhanceAdminHealth, renderChecks, runLocalChecks } from "../health-dashboard.mjs";
+import { enhanceAdminHealth, renderChecks, runLocalChecks, summarizeGpsMeasurements } from "../health-dashboard.mjs";
+import { performanceMonitor } from "../../perf-monitor.mjs";
 import { diagnostics } from "../../diagnostics-monitor.mjs";
 
 function reportText(content) { return content?.querySelector("[data-health-full-report]")?.value || ""; }
@@ -114,6 +115,16 @@ export function mount({ renderAdminOperationalHealth, root }) {
       try {
         const checks = await runLocalChecks(root.ownerDocument, content);
         renderChecks(content, checks);
+        const reportField = content?.querySelector("[data-health-full-report]");
+        try {
+          const report = JSON.parse(reportField?.value || "{}");
+          report.checks = checks;
+          report.performance = performanceMonitor.summary();
+          report.performanceRecords = performanceMonitor.records.slice(-100);
+          report.gpsQuality = summarizeGpsMeasurements(performanceMonitor.records);
+          report.recentDiagnosticEvents = diagnostics.snapshot().slice(-80);
+          if (reportField) reportField.value = JSON.stringify(report, null, 2);
+        } catch {}
         if (feedback) feedback.textContent = "Comprobaciones terminadas. No se modificaron datos ni estados operativos.";
       } finally { actionButton.disabled = false; }
     }
