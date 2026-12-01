@@ -2,10 +2,10 @@ import { enhanceAdminHealth, renderChecks, runLocalChecks } from "../health-dash
 import { diagnostics } from "../../diagnostics-monitor.mjs";
 
 export function mount({ renderAdminOperationalHealth, root }) {
-  renderAdminOperationalHealth?.();
-  enhanceAdminHealth(content);
   const button = root.querySelector("#adminHealthRefreshButton");
   const content = root.querySelector("#adminOperationalHealthContent");
+  renderAdminOperationalHealth?.();
+  enhanceAdminHealth(content);
   const refresh = () => {
     renderAdminOperationalHealth?.();
     enhanceAdminHealth(content);

@@ -1,3 +1,7 @@
+import { performanceMonitor } from "../perf-monitor.mjs";
+import { diagnostics } from "../diagnostics-monitor.mjs";
+import { isGeolocationAvailable } from "../native-bridge.js";
+
 const STATUS_LABELS = Object.freeze({good:"Correcto",warn:"Revisar",bad:"Error"});
 function element(doc, tag, className, text) {
   const node = doc.createElement(tag);
@@ -77,8 +81,8 @@ export function enhanceAdminHealth(content) {
   hero.append(copy,state);
   dashboard.append(hero);
   const metrics=element(doc,"div","admin-health-metrics");
-  const perf=globalThis.window?.__DANTE_PERF__;
-  const gps=summarizeGpsMeasurements(perf?.records||[]);
+  const perf=performanceMonitor;
+  const gps=summarizeGpsMeasurements(perf.records);
   const metricsData=[
     ["Apartados",summary.sections],
     ["Eventos pendientes",summary.pendingEvents],
@@ -94,7 +98,7 @@ export function enhanceAdminHealth(content) {
   feedback.dataset.healthFeedback="true";dashboard.append(feedback);
   const checksPanel=element(doc,"div","admin-health-check-results");checksPanel.dataset.healthChecks="true";checksPanel.hidden=true;dashboard.append(checksPanel);
   const fullReport=element(doc,"textarea","admin-health-full-report");fullReport.dataset.healthFullReport="true";fullReport.readOnly=true;fullReport.hidden=true;
-  fullReport.value=buildHealthExport({reports,performance:perf?.summary?.()||[],gpsQuality:gps});
+  fullReport.value=buildHealthExport({reports,performance:perf.summary(),gpsQuality:gps,diagnostics:diagnostics.snapshot()});
   dashboard.append(fullReport);
   content.prepend(dashboard);
   return true;
@@ -106,7 +110,8 @@ export async function runLocalChecks(doc,content) {
   const checks=[];
   checks.push({label:"Conexión a Internet",status:nav.onLine===false?"bad":"good",detail:nav.onLine===false?"El navegador informa que está sin conexión.":"El navegador informa conexión disponible."});
   checks.push({label:"Contexto seguro",status:win.isSecureContext===false?"warn":"good",detail:win.isSecureContext===false?"Algunas APIs pueden estar restringidas.":"Contexto seguro o entorno nativo compatible."});
-  checks.push({label:"API de geolocalización",status:nav.geolocation?"good":"bad",detail:nav.geolocation?"La API está disponible.":"No se encontró la API de geolocalización."});
+  const geolocationAvailable=isGeolocationAvailable();
+  checks.push({label:"API de geolocalización",status:geolocationAvailable?"good":"bad",detail:geolocationAvailable?"El puente de ubicación está disponible.":"No se encontró un proveedor de geolocalización."});
   let permission="unknown";
   try { permission=(await nav.permissions?.query?.({name:"geolocation"}))?.state||"unknown"; } catch {}
   checks.push({label:"Permiso de ubicación",status:permission==="denied"?"bad":permission==="granted"?"good":"warn",detail:"Estado informado por Android/WebView: "+permission+". Esta consulta no solicita permisos."});

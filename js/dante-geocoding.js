@@ -58,7 +58,7 @@
     const cacheKey = 'autocomplete:' + normalized;
     return cachedRequest(autocompleteCache, cacheKey, 60_000, async () => {
     const url = new URL('autocomplete', BASE_URL);
-    url.searchParams.set('text', query.trim() + ', ' + LOCAL_CONTEXT);
+    url.searchParams.set('text', normalized + ', ' + LOCAL_CONTEXT);
     url.searchParams.set('filter', 'countrycode:ar');
     url.searchParams.set('bias', 'proximity:-64.536,-32.071');
     url.searchParams.set('lang', 'es'); url.searchParams.set('limit', '6'); url.searchParams.set('apiKey', API_KEY);
