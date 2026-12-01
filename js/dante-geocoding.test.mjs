@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
 async function loadGeocoder() {
-  const source=await readFile(new URL("./dante-geocoding.js",new URL("./js/",import.meta.url)),"utf8");
+  const source=await readFile(new URL("./dante-geocoding.js",import.meta.url),"utf8");
   let calls=0;
   const context={
     window:{DANTE_GEOAPIFY_KEY:"test-key",__DANTE_PERF__:{mark(){},record(){}}},
