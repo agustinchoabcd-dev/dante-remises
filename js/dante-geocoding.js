@@ -53,7 +53,7 @@
   }
   async function autocomplete(query) {
     requireKey();
-    const normalized = String(query || '').trim().replace(/\\s+/g, ' ').toLocaleLowerCase('es-AR');
+    const normalized = String(query || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('es-AR');
     if (!normalized) return [];
     const cacheKey = 'autocomplete:' + normalized;
     return cachedRequest(autocompleteCache, cacheKey, 60_000, async () => {
