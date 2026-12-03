@@ -176,3 +176,58 @@ test("local diagnostics cleanup discards pending events without resetting sequen
   assert.equal(monitor.pendingCount, 1);
   assert.equal(monitor.snapshot()[0].seq, 3);
 });
+
+test("diagnostics network failures expose safe attempt metadata without credentials", async () => {
+  const runtime = fakeRuntime();
+  runtime.location = { origin: "https://localhost" };
+  const monitor = createDiagnosticsMonitor({
+    runtime,
+    now: (() => { let value = 1_800_000_000_000; return () => value += 7; })(),
+    fetchImpl: async () => { throw new TypeError("Failed to fetch"); }
+  });
+  monitor.configure({
+    endpoint: "https://worker.example.test/v1/chat/diagnostics",
+    getToken: async () => "secret-firebase-token"
+  });
+  monitor.mark("app.start");
+  assert.equal(await monitor.flush(), false);
+  assert.equal(monitor.syncStatus, "network_error");
+  assert.deepEqual({
+    pageOrigin: monitor.lastAttempt.pageOrigin,
+    endpointOrigin: monitor.lastAttempt.endpointOrigin,
+    endpointPath: monitor.lastAttempt.endpointPath,
+    method: monitor.lastAttempt.method,
+    stage: monitor.lastAttempt.stage,
+    tokenAvailable: monitor.lastAttempt.tokenAvailable,
+    httpStatus: monitor.lastAttempt.httpStatus,
+    errorName: monitor.lastAttempt.errorName,
+    errorMessage: monitor.lastAttempt.errorMessage
+  }, {
+    pageOrigin: "https://localhost",
+    endpointOrigin: "https://worker.example.test",
+    endpointPath: "/v1/chat/diagnostics",
+    method: "POST",
+    stage: "fetch",
+    tokenAvailable: true,
+    httpStatus: null,
+    errorName: "TypeError",
+    errorMessage: "Failed to fetch"
+  });
+  assert.doesNotMatch(JSON.stringify(monitor.lastAttempt), /secret-firebase-token/);
+  assert.equal(monitor.pendingCount, 1);
+});
+
+test("diagnostics HTTP rejections capture the response status", async () => {
+  const runtime = fakeRuntime();
+  const monitor = createDiagnosticsMonitor({
+    runtime,
+    fetchImpl: async () => ({ ok: false, status: 403 })
+  });
+  monitor.configure({ endpoint: "https://worker.example.test/v1/chat/diagnostics", getToken: async () => "token" });
+  monitor.mark("app.start");
+  assert.equal(await monitor.flush(), false);
+  assert.equal(monitor.lastAttempt.stage, "response");
+  assert.equal(monitor.lastAttempt.httpStatus, 403);
+  assert.equal(monitor.lastAttempt.errorName, "");
+  assert.equal(monitor.syncStatus, "http_403");
+});
