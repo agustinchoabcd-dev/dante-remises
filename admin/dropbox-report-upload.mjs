@@ -1,5 +1,6 @@
 const DROPBOX_APP_KEY = "sc547tdr9hvy29v";
 const DROPBOX_TEAM_NAMESPACE_ID = "13524927745";
+const ANDROID_CALLBACK_URI = "https://dante-test.dante-remises-staging.pages.dev/dropbox-oauth-callback.html";
 const PENDING_KEY = "dante.dropbox.health-upload.pending";
 const TOKEN_ENDPOINT = "https://api.dropboxapi.com/oauth2/token";
 const UPLOAD_ENDPOINT = "https://content.dropboxapi.com/2/files/upload";
@@ -13,7 +14,7 @@ function base64Url(bytes, win) {
 
 function redirectUriFor(win) {
   const platform = win.Capacitor?.getPlatform?.() || "web";
-  if (platform === "android") return "https://localhost/";
+  if (platform === "android") return ANDROID_CALLBACK_URI;
   return win.location.origin + win.location.pathname;
 }
 
@@ -23,7 +24,7 @@ function cleanCallbackUrl(win) {
   win.history.replaceState({}, "", url.pathname + url.search + url.hash);
 }
 
-export async function startDropboxAuthorization({ report, windowRef = globalThis.window } = {}) {
+export async function startDropboxAuthorization({ report, windowRef = globalThis.window, openExternalBrowser } = {}) {
   if (typeof report !== "string" || !report.trim()) throw new Error("No hay un informe para subir.");
   if (!windowRef?.crypto?.subtle || !windowRef?.sessionStorage) throw new Error("Este entorno no permite iniciar una autorización segura de Dropbox.");
   const random = new Uint8Array(32);
@@ -51,20 +52,30 @@ export async function startDropboxAuthorization({ report, windowRef = globalThis
     scope: "files.content.write"
   });
   const authorizeUrl = "https://www.dropbox.com/oauth2/authorize?" + params.toString();
-  windowRef.location.assign(authorizeUrl);
+  try {
+    if ((windowRef.Capacitor?.getPlatform?.() || "web") === "android") {
+      if (typeof openExternalBrowser !== "function") throw new Error("No está disponible el navegador externo de Android.");
+      await openExternalBrowser(authorizeUrl);
+    } else {
+      windowRef.location.assign(authorizeUrl);
+    }
+  } catch (error) {
+    windowRef.sessionStorage.removeItem(PENDING_KEY);
+    throw error;
+  }
   return { authorizeUrl, redirectUri };
 }
 
-export async function completeDropboxAuthorization({ windowRef = globalThis.window, fetchImpl = (...args) => windowRef.fetch(...args) } = {}) {
-  if (!windowRef?.location?.href || !windowRef?.sessionStorage) return { handled: false };
-  const callback = new URL(windowRef.location.href);
+export async function completeDropboxAuthorization({ windowRef = globalThis.window, fetchImpl = (...args) => windowRef.fetch(...args), callbackUrl = "" } = {}) {
+  if ((!callbackUrl && !windowRef?.location?.href) || !windowRef?.sessionStorage) return { handled: false };
+  const callback = new URL(callbackUrl || windowRef.location.href);
   const code = callback.searchParams.get("code");
   const state = callback.searchParams.get("state");
   const oauthError = callback.searchParams.get("error");
   if (!code && !oauthError) return { handled: false };
   let pending;
   try { pending = JSON.parse(windowRef.sessionStorage.getItem(PENDING_KEY) || "null"); } catch {}
-  cleanCallbackUrl(windowRef);
+  if (!callbackUrl) cleanCallbackUrl(windowRef);
   if (oauthError) {
     windowRef.sessionStorage.removeItem(PENDING_KEY);
     throw new Error(oauthError === "access_denied" ? "Se canceló la autorización de Dropbox." : "Dropbox rechazó la autorización: " + String(callback.searchParams.get("error_description") || oauthError).slice(0, 180));
