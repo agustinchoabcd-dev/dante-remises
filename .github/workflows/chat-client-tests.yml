@@ -79,6 +79,7 @@ jobs:
           node --check app-telemetry.mjs
           node --check trip-alerts-client.mjs
           node --check admin/health-dashboard.mjs
+          node --check scripts/native-bridge.js
           node --check admin/dropbox-report-upload.mjs
           node --check admin/sections/health.mjs
           node --check js/dante-geocoding.js
