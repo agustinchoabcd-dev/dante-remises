@@ -35,3 +35,11 @@ test("full health export includes diagnostics but explicitly excludes precise lo
   assert.match(value,/Dante Remises/);assert.match(value,/gpsQuality/);assert.match(value,/performanceRecords/);assert.match(value,/geocodingCache/);assert.match(value,/No incluye coordenadas/);
   assert.doesNotMatch(value,/"(?:lat|lon|longitude)"\s*:/i);
 });
+
+test("full health export retains every available diagnostic and performance record",()=>{
+  const diagnosticEvents=Array.from({length:140},(_,seq)=>({seq,type:"app.visibility"}));
+  const performanceRecords=Array.from({length:125},(_,index)=>({type:"measure",name:"gps.fix.first",durationMs:index}));
+  const report=JSON.parse(buildHealthExport({diagnostics:diagnosticEvents,performanceRecords}));
+  assert.equal(report.recentDiagnosticEvents.length,140);
+  assert.equal(report.performanceRecords.length,125);
+});
