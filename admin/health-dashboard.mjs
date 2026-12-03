@@ -51,13 +51,13 @@ export function summarizeHealthReports(reports = {}) {
   const status=failures.length?"bad":warnings.length||pending>0?"warn":"good";
   return {status,label:STATUS_LABELS[status],failures:failures.length,warnings:warnings.length,pendingEvents:pending,sections:entries.length};
 }
-export function buildHealthExport({reports={},performance=[],performanceRecords=[],gpsQuality={},checks=[],diagnostics=[],geocodingCache=null,runtimeInfo={}}={}) {
+export function buildHealthExport({reports={},performance=[],performanceRecords=[],gpsQuality={},checks=[],diagnostics=[],diagnosticsSession={},geocodingCache=null,runtimeInfo={}}={}) {
   return JSON.stringify({
     application:"Dante Remises",capturedAt:new Date().toISOString(),
-    scope:"Diagnóstico técnico de esta sesión. No incluye coordenadas, mensajes, documentos ni credenciales.",
+    scope:"Diagnóstico técnico de esta sesión. Incluye todos los registros técnicos disponibles en memoria; no incluye coordenadas, mensajes, documentos ni credenciales.",
     summary:summarizeHealthReports(reports),sections:reports,
-    performance,performanceRecords,gpsQuality,geocodingCache,runtimeInfo,checks,
-    recentDiagnosticEvents:diagnostics.slice(-80)
+    performance,performanceRecords,gpsQuality,geocodingCache,runtimeInfo,checks,diagnosticsSession,
+    recentDiagnosticEvents:diagnostics
   },null,2);
 }
 function makeAction(doc,label,action,icon) {
@@ -116,7 +116,7 @@ export function enhanceAdminHealth(content) {
   for(const [label,value,stateValue] of metricsData){const card=element(doc,"div","admin-health-metric");const number=element(doc,"strong","",value);number.dataset.state=stateValue;card.append(element(doc,"span","",label),number);metrics.append(card);}
   dashboard.append(metrics);
   const toolbar=element(doc,"div","admin-health-toolbar");
-  toolbar.append(makeAction(doc,"Ejecutar comprobaciones","checks","activity"),makeAction(doc,"Reintentar sincronización","sync","refresh-cw"),makeAction(doc,"Limpiar registros locales","clear-local","trash-2"),makeAction(doc,"Copiar informe completo","copy-all","copy"),makeAction(doc,"Descargar informe JSON","download","download"));
+  toolbar.append(makeAction(doc,"Ejecutar comprobaciones","checks","activity"),makeAction(doc,"Reintentar sincronización","sync","refresh-cw"),makeAction(doc,"Limpiar registros locales","clear-local","trash-2"),makeAction(doc,"Copiar informe completo","copy-all","copy"),makeAction(doc,"Descargar informe JSON","download","download"),makeAction(doc,"Subir informe a Dropbox","dropbox-upload","upload-cloud"));
   dashboard.append(toolbar);
   const feedback=element(doc,"p","admin-health-feedback","Las comprobaciones son locales y de solo lectura; el reintento solo envía la cola de diagnósticos ya existente.");
   feedback.dataset.healthFeedback="true";dashboard.append(feedback);
@@ -124,7 +124,8 @@ export function enhanceAdminHealth(content) {
   const fullReport=element(doc,"textarea","admin-health-full-report");fullReport.dataset.healthFullReport="true";fullReport.readOnly=true;fullReport.hidden=true;
   const runtimeInfo={build:globalThis.window?.DANTE_BUILD_INFO||null,userAgent:String(globalThis.window?.navigator?.userAgent||"").slice(0,180),platform:globalThis.window?.Capacitor?.getPlatform?.()||"unknown"};
   const diagnosticEvents=diagnostics.snapshot();
-  fullReport.value=buildHealthExport({reports,performance:perfSummary,performanceRecords:perf.records.slice(-100),gpsQuality:gps,geocodingCache,runtimeInfo,diagnostics:diagnosticEvents});
+  const diagnosticsSession={sessionId:diagnostics.sessionId,startedAt:diagnostics.startedAt,pendingCount:diagnostics.pendingCount,syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt};
+  fullReport.value=buildHealthExport({reports,performance:perfSummary,performanceRecords:perf.records,gpsQuality:gps,geocodingCache,runtimeInfo,diagnostics:diagnosticEvents,diagnosticsSession});
   dashboard.append(fullReport);
   const timeline=element(doc,"section","admin-health-timeline");
   timeline.append(element(doc,"h4","","Eventos relevantes de esta sesión"));
