@@ -14,7 +14,7 @@
  if(!params.has("code")&&!params.has("error")){document.getElementById("status").textContent="No se recibió una respuesta de autorización válida.";return;}
  const target="com.danteremises.test://oauth2redirect?"+params.toString();
  const link=document.getElementById("open-app");link.href=target;link.hidden=false;
- try{location.replace(target);}catch(_){document.getElementById("status").textContent="Tocá el enlace para volver a Dante Remises.";}
+ try{history.replaceState({}, "", location.pathname);location.replace(target);}catch(_){document.getElementById("status").textContent="Tocá el enlace para volver a Dante Remises.";}
 })();
 </script>
 </body>
