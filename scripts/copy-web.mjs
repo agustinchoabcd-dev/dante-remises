@@ -28,6 +28,8 @@ const webAssets = [
   "admin/sections/passengers.mjs",
   "admin/sections/health.mjs",
   "admin/health-dashboard.mjs",
+  "admin/dropbox-report-upload.mjs",
+  "dropbox-oauth-callback.html",
   "admin/sections/staff.mjs",
   "views/admin/shell.html",
   "views/admin/overview.html",
