@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Volviendo a Dante Remises</title>
+<style>body{font:16px system-ui,sans-serif;background:#f5f7f6;color:#183226;display:grid;min-height:100vh;place-items:center;margin:0;padding:24px;box-sizing:border-box}main{max-width:420px;text-align:center;background:#fff;padding:28px;border-radius:18px;box-shadow:0 8px 32px #1232}a{display:inline-block;margin-top:16px;color:#087a42;font-weight:700}</style>
+</head>
+<body>
+<main><h1>Autorización completada</h1><p id="status">Volviendo a Dante Remises para terminar de subir el informe…</p><a id="open-app" hidden>Abrir Dante Remises</a></main>
+<script>
+(function(){
+ const params=new URLSearchParams(location.search);
+ if(!params.has("code")&&!params.has("error")){document.getElementById("status").textContent="No se recibió una respuesta de autorización válida.";return;}
+ const target="com.danteremises.test://oauth2redirect?"+params.toString();
+ const link=document.getElementById("open-app");link.href=target;link.hidden=false;
+ try{location.replace(target);}catch(_){document.getElementById("status").textContent="Tocá el enlace para volver a Dante Remises.";}
+})();
+</script>
+</body>
+</html>
