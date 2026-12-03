@@ -31,10 +31,10 @@ test("Dropbox authorization uses PKCE, exact web redirect and only the write sco
   assert.equal(win.location.assigned, started.authorizeUrl);
 });
 
-test("Dropbox Android redirect resolves to the Capacitor local origin", () => {
+test("Dropbox Android redirect resolves to the registered HTTPS callback page", () => {
   const win = makeWindow("https://localhost/");
   win.Capacitor.getPlatform = () => "android";
-  assert.equal(dropboxUploadInternals.redirectUriFor(win), "https://localhost/");
+  assert.equal(dropboxUploadInternals.redirectUriFor(win), "https://dante-test.dante-remises-staging.pages.dev/dropbox-oauth-callback.html");
 });
 
 test("Dropbox callback exchanges the code with PKCE and uploads the full report to the team folder", async () => {
@@ -66,4 +66,28 @@ test("Dropbox callback rejects a mismatched OAuth state without uploading", asyn
   let called = false;
   await assert.rejects(() => completeDropboxAuthorization({ windowRef: win, fetchImpl: async () => { called = true; } }), /no coincide/);
   assert.equal(called, false);
+});
+
+test("Android authorization opens the system browser instead of navigating the embedded WebView", async () => {
+  const win = makeWindow("https://localhost/");
+  win.Capacitor.getPlatform = () => "android";
+  let opened = "";
+  const started = await startDropboxAuthorization({ report: '{"android":true}', windowRef: win, openExternalBrowser: async url => { opened = url; } });
+  assert.equal(opened, started.authorizeUrl);
+  assert.equal(win.location.assigned, undefined);
+  assert.equal(started.redirectUri, "https://dante-test.dante-remises-staging.pages.dev/dropbox-oauth-callback.html");
+});
+
+test("Android deep-link callback exchanges the code without rewriting the WebView URL", async () => {
+  const win = makeWindow("https://localhost/");
+  win.Capacitor.getPlatform = () => "android";
+  await startDropboxAuthorization({ report: '{"android":true}', windowRef: win, openExternalBrowser: async () => {} });
+  const pending = JSON.parse(win.sessionStorage.getItem(dropboxUploadInternals.PENDING_KEY));
+  const callbackUrl = "com.danteremises.test://oauth2redirect?code=android-code&state=" + encodeURIComponent(pending.state);
+  const fetchImpl = async url => url.includes("/oauth2/token")
+    ? { ok: true, status: 200, json: async () => ({ access_token: "short-lived" }) }
+    : { ok: true, status: 200, json: async () => ({ path_display: "/Dante Remises/Documentacion/report.json", size: 15 }) };
+  const result = await completeDropboxAuthorization({ windowRef: win, callbackUrl, fetchImpl });
+  assert.equal(result.success, true);
+  assert.equal(win.location.href, "https://localhost/");
 });
