@@ -32,7 +32,7 @@ test("GPS quality summarizes accuracy, stale fixes, rejected reasons and write l
 });
 test("full health export includes diagnostics but explicitly excludes precise location and personal content",()=>{
   const value=buildHealthExport({reports:{connectivity:{status:"good"}},performance:[],gpsQuality:{acceptedFixes:2},performanceRecords:[{name:"gps.fix.first"}],geocodingCache:{hits:3},runtimeInfo:{platform:"android"},checks:[],diagnostics:[{type:"gps.fix.accepted"}]});
-  assert.match(value,/Dante Remises/);assert.match(value,/gpsQuality/);assert.match(value,/performanceRecords/);assert.match(value,/geocodingCache/);assert.match(value,/No incluye coordenadas/);
+  assert.match(value,/Dante Remises/);assert.match(value,/gpsQuality/);assert.match(value,/performanceRecords/);assert.match(value,/geocodingCache/);assert.match(value,/no incluye coordenadas/i);
   assert.doesNotMatch(value,/"(?:lat|lon|longitude)"\s*:/i);
 });
 
