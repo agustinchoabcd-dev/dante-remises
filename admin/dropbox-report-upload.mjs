@@ -8,7 +8,7 @@ function base64Url(bytes, win) {
   let binary = "";
   for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
   const encode = win.btoa?.bind(win) || globalThis.btoa;
-  return encode(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  return encode(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 function redirectUriFor(win) {
