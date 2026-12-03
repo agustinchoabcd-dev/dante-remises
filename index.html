@@ -879,7 +879,7 @@ function renderAdminOperationalHealth(){
    }),
    panel('firebase','Firebase y sincronización',firebaseState,'RTDB: '+firebaseLabel+' · eventos Firebase: '+firebaseEvents.length,{
     realtimeDatabase:{connected:firebaseConnectedState,label:firebaseLabel},
-    diagnosticsSync:{status:diagnostics.syncStatus,pendingEvents:diagnostics.pendingCount,lastUploadAt:diagnostics.lastUploadAt||null,lastError:diagnostics.syncError||''},
+    diagnosticsSync:{status:diagnostics.syncStatus,pendingEvents:diagnostics.pendingCount,lastUploadAt:diagnostics.lastUploadAt||null,lastError:diagnostics.syncError||'',lastAttempt:diagnostics.lastAttempt},
     eventCounts:firebaseEvents.reduce((counts,event)=>{counts[event.type]=(counts[event.type]||0)+1;return counts;},{}),
     recentEvents:firebaseEvents.slice(-60).map(event=>({at:event.at,type:event.type,details:event.details}))
    }),
