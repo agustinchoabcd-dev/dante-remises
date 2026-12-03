@@ -1,6 +1,8 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { Geolocation } from "@capacitor/geolocation";
 import { LocalNotifications } from "@capacitor/local-notifications";
+import { App } from "@capacitor/app";
+import { Browser } from "@capacitor/browser";
 
 const native = Capacitor.isNativePlatform();
 const DantePhotoChooser = registerPlugin("DantePhotoChooser");
@@ -159,4 +161,22 @@ export async function clearPendingTripAction() {
 export async function stopTripAlert() {
   if (!native) return;
   await DanteTripAlerts.stopAlert();
+}
+
+export async function openExternalBrowser(url) {
+  if (!native) {
+    window.location.assign(url);
+    return { opened: true, external: false };
+  }
+  return Browser.open({ url });
+}
+
+export async function closeExternalBrowser() {
+  if (!native) return;
+  return Browser.close();
+}
+
+export async function addAppUrlOpenListener(callback) {
+  if (!native) return null;
+  return App.addListener("appUrlOpen", callback);
 }
