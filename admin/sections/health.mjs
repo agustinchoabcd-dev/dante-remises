@@ -1,6 +1,7 @@
 import { enhanceAdminHealth, renderChecks, runLocalChecks, summarizeGpsMeasurements } from "../health-dashboard.mjs";
 import { performanceMonitor } from "../../perf-monitor.mjs";
 import { diagnostics } from "../../diagnostics-monitor.mjs";
+import { startDropboxAuthorization, completeDropboxAuthorization } from "../dropbox-report-upload.mjs";
 
 function reportText(content) { return content?.querySelector("[data-health-full-report]")?.value || ""; }
 
@@ -63,6 +64,23 @@ export function mount({ renderAdminOperationalHealth, root }) {
   async function handleHealthAction(actionButton) {
     const action = actionButton.dataset.healthAction;
     const feedback = content?.querySelector("[data-health-feedback]");
+    if (action === "dropbox-upload") {
+      const report = reportText(content);
+      if (!report) {
+        if (feedback) feedback.textContent = "No hay un informe disponible para subir.";
+        return;
+      }
+      const win = root.ownerDocument.defaultView;
+      actionButton.disabled = true;
+      if (feedback) feedback.textContent = "Preparando el informe completo y abriendo la autorización segura de Dropbox…";
+      try {
+        await startDropboxAuthorization({ report, windowRef: win });
+      } catch (error) {
+        actionButton.disabled = false;
+        if (feedback) feedback.textContent = "No se pudo iniciar la subida a Dropbox: " + String(error?.message || error);
+      }
+      return;
+    }
     if (action === "copy-all") {
       const report = reportText(content);
       if (!report) return;
@@ -135,9 +153,10 @@ export function mount({ renderAdminOperationalHealth, root }) {
           const report = JSON.parse(reportField?.value || "{}");
           report.checks = checks;
           report.performance = performanceMonitor.summary();
-          report.performanceRecords = performanceMonitor.records.slice(-100);
+          report.performanceRecords = performanceMonitor.records;
           report.gpsQuality = summarizeGpsMeasurements(performanceMonitor.records);
-          report.recentDiagnosticEvents = diagnostics.snapshot().slice(-80);
+          report.recentDiagnosticEvents = diagnostics.snapshot();
+          report.diagnosticsSession = {sessionId:diagnostics.sessionId,startedAt:diagnostics.startedAt,pendingCount:diagnostics.pendingCount,syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt};
           if (reportField) reportField.value = JSON.stringify(report, null, 2);
         } catch {}
         if (feedback) feedback.textContent = "Comprobaciones terminadas. No se modificaron datos ni estados operativos.";
@@ -145,8 +164,20 @@ export function mount({ renderAdminOperationalHealth, root }) {
     }
   }
 
+  async function resumeDropboxUpload() {
+    try {
+      const result = await completeDropboxAuthorization({ windowRef: root.ownerDocument.defaultView });
+      if (result.handled && result.success && feedback) {
+        feedback.textContent = "Informe subido correctamente a Dropbox: " + result.path + " · " + result.size + " bytes.";
+      }
+    } catch (error) {
+      if (feedback) feedback.textContent = "No se pudo subir el informe a Dropbox: " + String(error?.message || error);
+    }
+  }
+
   button?.addEventListener("click", refresh);
   content?.addEventListener("click", onContentClick);
+  void resumeDropboxUpload();
   return () => {
     button?.removeEventListener("click", refresh);
     content?.removeEventListener("click", onContentClick);
