@@ -53,7 +53,7 @@ test("Dropbox callback exchanges the code with PKCE and uploads the full report 
   assert.equal(result.success, true);
   assert.equal(calls.length, 2);
   assert.match(calls[0].options.body, /code_verifier=/);
-  assert.equal(calls[1].options.headers["Dropbox-API-Path-Root"], '{" .tag":"namespace_id","namespace_id":"13524927745"}'.replace('{" .tag"', '{" .tag"'));
+  assert.equal(calls[1].options.headers["Dropbox-API-Path-Root"], JSON.stringify({ ".tag": "namespace_id", namespace_id: "13524927745" }));
   assert.equal(calls[1].options.body, '{"sections":{"firebase":{"status":"good"}}}');
   assert.equal(win.sessionStorage.getItem(dropboxUploadInternals.PENDING_KEY), null);
   assert.equal(new URL(win.location.href).search, "");
