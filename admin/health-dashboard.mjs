@@ -122,7 +122,7 @@ export function enhanceAdminHealth(content) {
   feedback.dataset.healthFeedback="true";dashboard.append(feedback);
   const checksPanel=element(doc,"div","admin-health-check-results");checksPanel.dataset.healthChecks="true";checksPanel.hidden=true;dashboard.append(checksPanel);
   const fullReport=element(doc,"textarea","admin-health-full-report");fullReport.dataset.healthFullReport="true";fullReport.readOnly=true;fullReport.hidden=true;
-  const runtimeInfo={build:globalThis.window?.DANTE_BUILD_INFO||null,userAgent:String(globalThis.window?.navigator?.userAgent||"").slice(0,180),platform:globalThis.window?.Capacitor?.getPlatform?.()||"unknown"};
+  const runtimeInfo={appVersion:globalThis.window?.DANTE_BUILD_INFO?.htmlVersion||"0.6.1",build:globalThis.window?.DANTE_BUILD_INFO||null,userAgent:String(globalThis.window?.navigator?.userAgent||"").slice(0,180),platform:globalThis.window?.Capacitor?.getPlatform?.()||"unknown"};
   const diagnosticEvents=diagnostics.snapshot();
   const diagnosticsSession={sessionId:diagnostics.sessionId,startedAt:diagnostics.startedAt,pendingCount:diagnostics.pendingCount,syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt};
   fullReport.value=buildHealthExport({reports,performance:perfSummary,performanceRecords:perf.records,gpsQuality:gps,geocodingCache,runtimeInfo,diagnostics:diagnosticEvents,diagnosticsSession});
