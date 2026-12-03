@@ -2,6 +2,7 @@ import { enhanceAdminHealth, renderChecks, runLocalChecks, summarizeGpsMeasureme
 import { performanceMonitor } from "../../perf-monitor.mjs";
 import { diagnostics } from "../../diagnostics-monitor.mjs";
 import { startDropboxAuthorization, completeDropboxAuthorization } from "../dropbox-report-upload.mjs";
+import { openExternalBrowser, closeExternalBrowser, addAppUrlOpenListener } from "../../native-bridge.js";
 
 function reportText(content) { return content?.querySelector("[data-health-full-report]")?.value || ""; }
 
@@ -74,7 +75,7 @@ export function mount({ renderAdminOperationalHealth, root }) {
       actionButton.disabled = true;
       if (feedback) feedback.textContent = "Preparando el informe completo y abriendo la autorización segura de Dropbox…";
       try {
-        await startDropboxAuthorization({ report, windowRef: win });
+        await startDropboxAuthorization({ report, windowRef: win, openExternalBrowser });
       } catch (error) {
         actionButton.disabled = false;
         if (feedback) feedback.textContent = "No se pudo iniciar la subida a Dropbox: " + String(error?.message || error);
@@ -164,9 +165,12 @@ export function mount({ renderAdminOperationalHealth, root }) {
     }
   }
 
-  async function resumeDropboxUpload() {
+  const win = root.ownerDocument.defaultView;
+  let dropboxListener = null;
+  let mounted = true;
+  async function finishDropboxUpload(callbackUrl = "") {
     try {
-      const result = await completeDropboxAuthorization({ windowRef: root.ownerDocument.defaultView });
+      const result = await completeDropboxAuthorization({ windowRef: win, callbackUrl });
       if (result.handled && result.success && feedback) {
         feedback.textContent = "Informe subido correctamente a Dropbox: " + result.path + " · " + result.size + " bytes.";
       }
@@ -174,11 +178,24 @@ export function mount({ renderAdminOperationalHealth, root }) {
       if (feedback) feedback.textContent = "No se pudo subir el informe a Dropbox: " + String(error?.message || error);
     }
   }
-
+  if (win?.Capacitor?.getPlatform?.() === "android") {
+    void addAppUrlOpenListener(async event => {
+      if (!String(event?.url || "").startsWith("com.danteremises.test://oauth2redirect")) return;
+      try { await closeExternalBrowser(); } catch {}
+      await finishDropboxUpload(event.url);
+    }).then(listener => {
+      if (!mounted) listener?.remove?.();
+      else dropboxListener = listener;
+    }).catch(error => {
+      if (feedback) feedback.textContent = "No se pudo preparar el retorno desde Dropbox: " + String(error?.message || error);
+    });
+  }
   button?.addEventListener("click", refresh);
   content?.addEventListener("click", onContentClick);
-  void resumeDropboxUpload();
+  void finishDropboxUpload();
   return () => {
+    mounted = false;
+    dropboxListener?.remove?.();
     button?.removeEventListener("click", refresh);
     content?.removeEventListener("click", onContentClick);
   };
