@@ -82,6 +82,7 @@ export function createDiagnosticsMonitor({
   let lastUploadStatus = "idle";
   let lastUploadError = "";
   let lastUploadAt = 0;
+  let lastAttempt = null;
 
   const setTimer = runtime.setTimeout?.bind(runtime) || setTimeout;
   const clearTimer = runtime.clearTimeout?.bind(runtime) || clearTimeout;
@@ -121,10 +122,37 @@ export function createDiagnosticsMonitor({
     if (inFlight) return inFlight;
     inFlight = (async () => {
       let authenticated = false;
+      const attempt = {
+        startedAt: now(),
+        pageOrigin: String(runtime.location?.origin || "unknown").slice(0, 120),
+        endpointOrigin: "unknown",
+        endpointPath: "",
+        method: "POST",
+        stage: "token",
+        tokenAvailable: false,
+        httpStatus: null,
+        errorName: "",
+        errorMessage: "",
+        durationMs: null
+      };
       try {
+        try {
+          const parsedEndpoint = new URL(endpoint);
+          attempt.endpointOrigin = parsedEndpoint.origin;
+          attempt.endpointPath = parsedEndpoint.pathname.slice(0, 120);
+        } catch {}
         const token = await getToken();
-        if (!token) { lastUploadStatus = "no_token"; lastUploadError = "No hay token de autenticación"; return false; }
+        if (!token) {
+          lastUploadStatus = "no_token";
+          lastUploadError = "No hay token de autenticación";
+          attempt.stage = "token";
+          attempt.errorName = "MissingToken";
+          attempt.errorMessage = "No se obtuvo un token de autenticación";
+          return false;
+        }
         authenticated = true;
+        attempt.tokenAvailable = true;
+        attempt.stage = "fetch";
         const revisionAtSend = revision;
         const context = typeof getContext === "function" ? getContext() || {} : {};
         const payload = {
@@ -149,6 +177,8 @@ export function createDiagnosticsMonitor({
           credentials: "omit",
           keepalive: true
         });
+        attempt.httpStatus = Number.isFinite(Number(response?.status)) ? Number(response.status) : null;
+        attempt.stage = "response";
         if (!response?.ok) {
           lastUploadStatus = "http_" + String(response?.status ?? "unknown");
           lastUploadError = "HTTP " + String(response?.status ?? "desconocido");
@@ -163,10 +193,15 @@ export function createDiagnosticsMonitor({
         return true;
       } catch (error) {
         lastUploadStatus = "network_error";
-        lastUploadError = ((error?.name || "Error") + ": " + String(error?.message || "falló la conexión")).slice(0, 140);
+        attempt.errorName = String(error?.name || "Error").slice(0, 64);
+        attempt.errorMessage = String(error?.message || "falló la conexión").slice(0, 140);
+        lastUploadError = (attempt.errorName + ": " + attempt.errorMessage).slice(0, 140);
         retryDelayMs = Math.min(60_000, Math.max(1500, retryDelayMs * 2));
         return false;
       } finally {
+        attempt.durationMs = Math.max(0, now() - attempt.startedAt);
+        attempt.completedAt = now();
+        lastAttempt = { ...attempt };
         inFlight = null;
         if (authenticated && revision > uploadedRevision) schedule(retryDelayMs);
       }
@@ -218,6 +253,7 @@ export function createDiagnosticsMonitor({
       uploadedRevision = revision;
       lastUploadStatus = "cleared_local";
       lastUploadError = "";
+      lastAttempt = null;
       return removed;
     },
     sessionId,
@@ -226,7 +262,8 @@ export function createDiagnosticsMonitor({
     get pendingCount() { return Math.max(0, revision - uploadedRevision); },
     get syncStatus() { return lastUploadStatus; },
     get syncError() { return lastUploadError; },
-    get lastUploadAt() { return lastUploadAt; }
+    get lastUploadAt() { return lastUploadAt; },
+    get lastAttempt() { return lastAttempt ? { ...lastAttempt } : null; }
   };
 }
 
