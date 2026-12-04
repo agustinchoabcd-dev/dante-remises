@@ -1,5 +1,6 @@
 const MAX_EVENTS = 500;
 const MAX_BATCH_EVENTS = 120;
+const MAX_BATCH_BYTES = 32 * 1024;
 const ALLOWED_TYPES = new Set([
   "app.start", "app.visibility", "auth.state", "auth.role.error",
   "firebase.cars.listener.attached", "firebase.cars.callback.enter", "firebase.cars.first_snapshot", "firebase.availability.connect",
@@ -133,7 +134,9 @@ export function createDiagnosticsMonitor({
         httpStatus: null,
         errorName: "",
         errorMessage: "",
-        durationMs: null
+        durationMs: null,
+        batchEventCount: 0,
+        requestBytes: 0
       };
       try {
         try {
@@ -153,29 +156,42 @@ export function createDiagnosticsMonitor({
         authenticated = true;
         attempt.tokenAvailable = true;
         attempt.stage = "fetch";
-        const revisionAtSend = revision;
         const context = typeof getContext === "function" ? getContext() || {} : {};
-        const payload = {
+        const payloadBase = {
           sessionId,
           startedAt,
           client: { ...client, networkOnline: typeof runtime.navigator?.onLine === "boolean" ? runtime.navigator.onLine : client.networkOnline },
           context: {
             role: typeof context.role === "string" ? context.role : "unknown",
             carId: typeof context.carId === "string" ? context.carId : ""
-          },
-          events: events.filter(event => event.seq > uploadedRevision).slice(0, MAX_BATCH_EVENTS)
+          }
         };
-        if (!payload.events.length) return true;
+        const encoder = new TextEncoder();
+        const pendingEvents = events.filter(event => event.seq > uploadedRevision);
+        const batchEvents = [];
+        let requestBody = "";
+        for (const event of pendingEvents) {
+          const candidateEvents = [...batchEvents, event];
+          const candidateBody = JSON.stringify({ ...payloadBase, events: candidateEvents });
+          const candidateBytes = encoder.encode(candidateBody).byteLength;
+          if (batchEvents.length >= MAX_BATCH_EVENTS ||
+              (batchEvents.length > 0 && candidateBytes > MAX_BATCH_BYTES)) break;
+          batchEvents.push(event);
+          requestBody = candidateBody;
+          if (batchEvents.length >= MAX_BATCH_EVENTS) break;
+        }
+        if (!batchEvents.length) return true;
+        attempt.batchEventCount = batchEvents.length;
+        attempt.requestBytes = encoder.encode(requestBody).byteLength;
         const response = await fetchImpl(endpoint, {
           method: "POST",
           headers: {
             Authorization: `Bearer ${token}`,
             "Content-Type": "application/json"
           },
-          body: JSON.stringify(payload),
+          body: requestBody,
           cache: "no-store",
-          credentials: "omit",
-          keepalive: true
+          credentials: "omit"
         });
         attempt.httpStatus = Number.isFinite(Number(response?.status)) ? Number(response.status) : null;
         attempt.stage = "response";
@@ -185,7 +201,7 @@ export function createDiagnosticsMonitor({
           retryDelayMs = Math.min(60_000, Math.max(1500, retryDelayMs * 2));
           return false;
         }
-        uploadedRevision = payload.events[payload.events.length - 1].seq;
+        uploadedRevision = batchEvents[batchEvents.length - 1].seq;
         lastUploadStatus = "ok";
         lastUploadError = "";
         lastUploadAt = Date.now();
