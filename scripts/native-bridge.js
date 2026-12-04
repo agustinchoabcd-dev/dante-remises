@@ -3,6 +3,7 @@ import { Geolocation } from "@capacitor/geolocation";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
+import { SecureStorage } from "@capnative/capacitor-secure-storage";
 
 const native = Capacitor.isNativePlatform();
 const DantePhotoChooser = registerPlugin("DantePhotoChooser");
@@ -179,4 +180,19 @@ export async function closeExternalBrowser() {
 export async function addAppUrlOpenListener(callback) {
   if (!native) return null;
   return App.addListener("appUrlOpen", callback);
+}
+
+export async function getDropboxRefreshToken(key) {
+  if (!native) return { value: null };
+  return SecureStorage.get({ key });
+}
+
+export async function setDropboxRefreshToken(key, value) {
+  if (!native) throw new Error("El almacenamiento seguro de Dropbox sólo está disponible en la app Android.");
+  return SecureStorage.set({ key, value });
+}
+
+export async function removeDropboxRefreshToken(key) {
+  if (!native) return;
+  return SecureStorage.remove({ key });
 }
