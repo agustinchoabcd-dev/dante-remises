@@ -2,6 +2,8 @@ const DROPBOX_APP_KEY = "sc547tdr9hvy29v";
 const DROPBOX_TEAM_NAMESPACE_ID = "13524927745";
 const ANDROID_CALLBACK_URI = "https://dante-test.dante-remises-staging.pages.dev/dropbox-oauth-callback.html";
 const PENDING_KEY = "dante.dropbox.health-upload.pending";
+const REFRESH_TOKEN_KEY = "dante.dropbox.refresh-token";
+let webRefreshToken = null;
 const TOKEN_ENDPOINT = "https://api.dropboxapi.com/oauth2/token";
 const UPLOAD_ENDPOINT = "https://content.dropboxapi.com/2/files/upload";
 
@@ -44,7 +46,7 @@ export async function startDropboxAuthorization({ report, windowRef = globalThis
   const params = new URLSearchParams({
     client_id: DROPBOX_APP_KEY,
     response_type: "code",
-    token_access_type: "online",
+    token_access_type: "offline",
     code_challenge: challenge,
     code_challenge_method: "S256",
     redirect_uri: redirectUri,
@@ -66,7 +68,91 @@ export async function startDropboxAuthorization({ report, windowRef = globalThis
   return { authorizeUrl, redirectUri };
 }
 
-export async function completeDropboxAuthorization({ windowRef = globalThis.window, fetchImpl = (...args) => windowRef.fetch(...args), callbackUrl = "" } = {}) {
+async function getRefreshToken({ secureStorage } = {}) {
+  if (secureStorage?.get) {
+    const result = await secureStorage.get(REFRESH_TOKEN_KEY);
+    return result?.value || null;
+  }
+  return webRefreshToken;
+}
+
+async function saveRefreshToken(token, { secureStorage } = {}) {
+  if (secureStorage?.set) await secureStorage.set(REFRESH_TOKEN_KEY, token);
+  else webRefreshToken = token;
+}
+
+async function removeRefreshToken({ secureStorage } = {}) {
+  if (secureStorage?.remove) await secureStorage.remove(REFRESH_TOKEN_KEY);
+  else webRefreshToken = null;
+}
+
+async function refreshDropboxAccessToken(refreshToken, fetchImpl) {
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    refresh_token: refreshToken,
+    client_id: DROPBOX_APP_KEY
+  });
+  const response = await fetchImpl(TOKEN_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: body.toString()
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.access_token) {
+    const error = new Error("No se pudo renovar la sesión de Dropbox (HTTP " + response.status + "). " + String(data.error_description || data.error || "").slice(0, 160));
+    error.status = response.status;
+    error.oauthError = data.error;
+    throw error;
+  }
+  return data.access_token;
+}
+
+async function uploadDropboxReport(report, accessToken, fetchImpl) {
+  const filename = "dante-remises-salud-operativa-" + new Date().toISOString().replace(/[:.]/g, "-") + ".json";
+  const uploadResponse = await fetchImpl(UPLOAD_ENDPOINT, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + accessToken,
+      "Content-Type": "application/octet-stream",
+      "Dropbox-API-Arg": JSON.stringify({
+        path: "/Dante Remises/Documentacion/" + filename,
+        mode: "add",
+        autorename: true,
+        mute: false,
+        strict_conflict: false
+      }),
+      "Dropbox-API-Path-Root": JSON.stringify({ ".tag": "namespace_id", namespace_id: DROPBOX_TEAM_NAMESPACE_ID })
+    },
+    body: report
+  });
+  const uploaded = await uploadResponse.json().catch(() => ({}));
+  if (!uploadResponse.ok || !uploaded.path_display) {
+    throw new Error("Dropbox rechazó la subida (HTTP " + uploadResponse.status + "). " + String(uploaded.error_summary || uploaded.error?.path?.[".tag"] || "").slice(0, 180));
+  }
+  return { handled: true, success: true, path: uploaded.path_display, size: uploaded.size || report.length };
+}
+
+export async function uploadReportToDropbox({ report, windowRef = globalThis.window, fetchImpl = (...args) => windowRef.fetch(...args), openExternalBrowser, secureStorage } = {}) {
+  if (typeof report !== "string" || !report.trim()) throw new Error("No hay un informe para subir.");
+  const refreshToken = await getRefreshToken({ secureStorage });
+  if (!refreshToken) {
+    await startDropboxAuthorization({ report, windowRef, openExternalBrowser });
+    return { handled: true, authorizationRequired: true };
+  }
+  try {
+    const accessToken = await refreshDropboxAccessToken(refreshToken, fetchImpl);
+    return await uploadDropboxReport(report, accessToken, fetchImpl);
+  } catch (error) {
+    if (error?.oauthError === "invalid_grant" || error?.status === 401) {
+      await removeRefreshToken({ secureStorage });
+      await startDropboxAuthorization({ report, windowRef, openExternalBrowser });
+      return { handled: true, authorizationRequired: true, reauthorizationRequired: true };
+    }
+    throw error;
+  }
+}
+
+export async function completeDropboxAuthorization({ windowRef = globalThis.window, fetchImpl = (...args) => windowRef.fetch(...args), callbackUrl = "", secureStorage } = {}) {
   if ((!callbackUrl && !windowRef?.location?.href) || !windowRef?.sessionStorage) return { handled: false };
   const callback = new URL(callbackUrl || windowRef.location.href);
   const code = callback.searchParams.get("code");
@@ -106,36 +192,17 @@ export async function completeDropboxAuthorization({ windowRef = globalThis.wind
       body: tokenBody.toString()
     });
     const tokenData = await tokenResponse.json().catch(() => ({}));
-    if (!tokenResponse.ok || !tokenData.access_token) {
-      throw new Error("Dropbox no entregó un token de acceso (HTTP " + tokenResponse.status + "). " + String(tokenData.error_description || tokenData.error || "").slice(0, 160));
+    if (!tokenResponse.ok || !tokenData.access_token || !tokenData.refresh_token) {
+      throw new Error("Dropbox no entregó los tokens necesarios para mantener la autorización (HTTP " + tokenResponse.status + "). " + String(tokenData.error_description || tokenData.error || "").slice(0, 160));
     }
-    const filename = "dante-remises-salud-operativa-" + new Date().toISOString().replace(/[:.]/g, "-") + ".json";
-    const uploadResponse = await fetchImpl(UPLOAD_ENDPOINT, {
-      method: "POST",
-      headers: {
-        Authorization: "Bearer " + tokenData.access_token,
-        "Content-Type": "application/octet-stream",
-        "Dropbox-API-Arg": JSON.stringify({
-          path: "/Dante Remises/Documentacion/" + filename,
-          mode: "add",
-          autorename: true,
-          mute: false,
-          strict_conflict: false
-        }),
-        "Dropbox-API-Path-Root": JSON.stringify({ ".tag": "namespace_id", namespace_id: DROPBOX_TEAM_NAMESPACE_ID })
-      },
-      body: pending.report
-    });
-    const uploaded = await uploadResponse.json().catch(() => ({}));
-    if (!uploadResponse.ok || !uploaded.path_display) {
-      throw new Error("Dropbox rechazó la subida (HTTP " + uploadResponse.status + "). " + String(uploaded.error_summary || uploaded.error?.path?.[".tag"] || "").slice(0, 180));
-    }
+    await saveRefreshToken(tokenData.refresh_token, { secureStorage });
+    const result = await uploadDropboxReport(pending.report, tokenData.access_token, fetchImpl);
     windowRef.sessionStorage.removeItem(PENDING_KEY);
-    return { handled: true, success: true, path: uploaded.path_display, size: uploaded.size || pending.report.length };
+    return result;
   } catch (error) {
     windowRef.sessionStorage.removeItem(PENDING_KEY);
     throw error;
   }
 }
 
-export const dropboxUploadInternals = Object.freeze({ PENDING_KEY, redirectUriFor });
+export const dropboxUploadInternals = Object.freeze({ PENDING_KEY, REFRESH_TOKEN_KEY, redirectUriFor });
