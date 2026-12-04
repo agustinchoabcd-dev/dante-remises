@@ -231,3 +231,43 @@ test("diagnostics HTTP rejections capture the response status", async () => {
   assert.equal(monitor.lastAttempt.errorName, "");
   assert.equal(monitor.syncStatus, "http_403");
 });
+
+test("diagnostics upload caps request batches by byte size and does not use keepalive", async () => {
+  const runtime = fakeRuntime();
+  const sent = [];
+  const monitor = createDiagnosticsMonitor({
+    runtime,
+    now: (() => { let value = 1_800_000_000_000; return () => value++; })(),
+    fetchImpl: async (_url, options) => {
+      const bytes = new TextEncoder().encode(options.body).byteLength;
+      sent.push({ bytes, keepalive: options.keepalive, body: JSON.parse(options.body) });
+      return { ok: true, status: 202 };
+    }
+  });
+  monitor.configure({
+    endpoint: "https://worker.example.test/v1/chat/diagnostics",
+    getToken: async () => "firebase-id-token"
+  });
+  const details = Object.fromEntries([
+    "phase", "code", "name", "children", "carId", "status", "role", "summary",
+    "source", "kind", "target", "tag", "view", "action", "service", "method",
+    "errorType", "component", "event", "state", "result"
+  ].map(key => [key, key === "summary" ? "s".repeat(120) : "x".repeat(64)]));
+  for (let i = 0; i < 120; i++) monitor.mark("ui.click", details);
+
+  while (monitor.pendingCount > 0) {
+    assert.equal(await monitor.flush(), true);
+  }
+
+  assert.ok(sent.length > 1);
+  assert.ok(sent.every(batch => batch.bytes <= 32 * 1024));
+  assert.ok(sent.every(batch => batch.keepalive !== true));
+  assert.ok(sent.every(batch => batch.body.events.length <= 120));
+  assert.deepEqual(
+    sent.flatMap(batch => batch.body.events.map(event => event.seq)),
+    Array.from({ length: 120 }, (_, index) => index + 1)
+  );
+  assert.equal(monitor.pendingCount, 0);
+  assert.equal(monitor.lastAttempt.requestBytes, sent.at(-1).bytes);
+  assert.equal(monitor.lastAttempt.batchEventCount, sent.at(-1).body.events.length);
+});
