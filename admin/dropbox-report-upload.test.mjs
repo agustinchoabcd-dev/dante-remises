@@ -53,7 +53,7 @@ test("Dropbox authorization requests offline PKCE and only the write scope", asy
 test("Dropbox Android redirect is the exact registered HTTPS callback", () => {
   const win = makeWindow("https://localhost/");
   win.Capacitor.getPlatform = () => "android";
-  assert.equal(dropboxUploadInternals.redirectUriFor(win), "https://dante-test.dante-remises-staging.pages.dev/dropbox-oauth-callback.html");
+  assert.equal(dropboxUploadInternals.redirectUriFor(win), "https://dante-remises-staging.pages.dev/dropbox-oauth-callback.html");
 });
 
 test("first Dropbox authorization stores refresh token securely and uploads the report", async () => {
@@ -94,7 +94,7 @@ test("Android first authorization opens system browser once", async () => {
   const started = await startDropboxAuthorization({ report: '{"android":true}', windowRef: win, openExternalBrowser: async url => { opened = url; } });
   assert.equal(opened, started.authorizeUrl);
   assert.equal(win.location.assigned, undefined);
-  assert.equal(started.redirectUri, "https://dante-test.dante-remises-staging.pages.dev/dropbox-oauth-callback.html");
+  assert.equal(started.redirectUri, "https://dante-remises-staging.pages.dev/dropbox-oauth-callback.html");
   assert.equal(new URL(opened).searchParams.get("token_access_type"), "offline");
 });
 
