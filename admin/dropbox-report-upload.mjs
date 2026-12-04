@@ -1,6 +1,6 @@
 const DROPBOX_APP_KEY = "sc547tdr9hvy29v";
 const DROPBOX_TEAM_NAMESPACE_ID = "13524927745";
-const ANDROID_CALLBACK_URI = "https://dante-test.dante-remises-staging.pages.dev/dropbox-oauth-callback.html";
+const ANDROID_CALLBACK_URI = "https://dante-remises-staging.pages.dev/dropbox-oauth-callback.html";
 const PENDING_KEY = "dante.dropbox.health-upload.pending";
 const REFRESH_TOKEN_KEY = "dante.dropbox.refresh-token";
 let webRefreshToken = null;
