@@ -178,6 +178,7 @@ export function mount({ renderAdminOperationalHealth, root }) {
   let dropboxListener = null;
   let mounted = true;
   async function finishDropboxUpload(callbackUrl = "") {
+    const feedback = content?.querySelector("[data-health-feedback]");
     try {
       const secureStorage = isNativePlatform() ? {
         get: getDropboxRefreshToken,
@@ -186,10 +187,10 @@ export function mount({ renderAdminOperationalHealth, root }) {
       } : null;
       const result = await completeDropboxAuthorization({ windowRef: win, callbackUrl, secureStorage });
       if (result.handled && result.success && feedback) {
-        feedback.textContent = "Informe subido correctamente a Dropbox: " + result.path + " · " + result.size + " bytes.";
+        feedback.textContent = "Informe subido correctamente a Dropbox: " + result.path + " · " + result.size + " bytes. Las próximas subidas serán directas.";
       }
     } catch (error) {
-      if (feedback) feedback.textContent = "No se pudo subir el informe a Dropbox: " + String(error?.message || error);
+      if (feedback) feedback.textContent = "No se pudo completar la vinculación o subida a Dropbox: " + String(error?.message || error);
     }
   }
   if (win?.Capacitor?.getPlatform?.() === "android") {
