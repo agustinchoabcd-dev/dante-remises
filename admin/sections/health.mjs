@@ -1,8 +1,8 @@
 import { enhanceAdminHealth, renderChecks, runLocalChecks, summarizeGpsMeasurements } from "../health-dashboard.mjs";
 import { performanceMonitor } from "../../perf-monitor.mjs";
 import { diagnostics } from "../../diagnostics-monitor.mjs";
-import { startDropboxAuthorization, completeDropboxAuthorization } from "../dropbox-report-upload.mjs";
-import { openExternalBrowser, closeExternalBrowser, addAppUrlOpenListener } from "../../native-bridge.js";
+import { uploadReportToDropbox, completeDropboxAuthorization } from "../dropbox-report-upload.mjs";
+import { openExternalBrowser, closeExternalBrowser, addAppUrlOpenListener, getDropboxRefreshToken, setDropboxRefreshToken, removeDropboxRefreshToken, isNativePlatform } from "../../native-bridge.js";
 
 function reportText(content) { return content?.querySelector("[data-health-full-report]")?.value || ""; }
 
@@ -73,12 +73,21 @@ export function mount({ renderAdminOperationalHealth, root }) {
       }
       const win = root.ownerDocument.defaultView;
       actionButton.disabled = true;
-      if (feedback) feedback.textContent = "Preparando el informe completo y abriendo la autorización segura de Dropbox…";
+      if (feedback) feedback.textContent = "Subiendo el informe completo a Dropbox…";
       try {
-        await startDropboxAuthorization({ report, windowRef: win, openExternalBrowser });
+        const secureStorage = isNativePlatform() ? {
+          get: getDropboxRefreshToken,
+          set: setDropboxRefreshToken,
+          remove: removeDropboxRefreshToken
+        } : null;
+        const result = await uploadReportToDropbox({ report, windowRef: win, openExternalBrowser, secureStorage });
+        if (feedback) feedback.textContent = result.authorizationRequired
+          ? "Vinculación inicial: autorizá Dante Remises una sola vez en Dropbox. Después, las subidas serán directas desde este botón."
+          : "Informe subido correctamente a Dropbox: " + result.path + " · " + result.size + " bytes.";
       } catch (error) {
+        if (feedback) feedback.textContent = "No se pudo subir el informe a Dropbox: " + String(error?.message || error);
+      } finally {
         actionButton.disabled = false;
-        if (feedback) feedback.textContent = "No se pudo iniciar la subida a Dropbox: " + String(error?.message || error);
       }
       return;
     }
@@ -170,7 +179,12 @@ export function mount({ renderAdminOperationalHealth, root }) {
   let mounted = true;
   async function finishDropboxUpload(callbackUrl = "") {
     try {
-      const result = await completeDropboxAuthorization({ windowRef: win, callbackUrl });
+      const secureStorage = isNativePlatform() ? {
+        get: getDropboxRefreshToken,
+        set: setDropboxRefreshToken,
+        remove: removeDropboxRefreshToken
+      } : null;
+      const result = await completeDropboxAuthorization({ windowRef: win, callbackUrl, secureStorage });
       if (result.handled && result.success && feedback) {
         feedback.textContent = "Informe subido correctamente a Dropbox: " + result.path + " · " + result.size + " bytes.";
       }
