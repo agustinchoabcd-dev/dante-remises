@@ -95,8 +95,8 @@ export function createMapRuntimeLoader({
       const configReady = await Promise.all(configScripts.map(ensureScript));
       if (configReady.some(ready => !ready)) throw new Error("No se pudo cargar la configuración del mapa.");
 
-      const mapboxConfigured = typeof windowRef.DANTE_MAPBOX_TOKEN === "string" &&
-        windowRef.DANTE_MAPBOX_TOKEN.trim().length > 0;
+      const mapboxConfigured = windowRef.DANTE_FORCE_LEAFLET !== true &&
+        typeof windowRef.DANTE_MAPBOX_TOKEN === "string" && windowRef.DANTE_MAPBOX_TOKEN.trim().length > 0;
       let mapboxReady = false;
 
       if (mapboxConfigured) {
