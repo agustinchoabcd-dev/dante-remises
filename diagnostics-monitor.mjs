@@ -25,7 +25,7 @@ const ALLOWED_DETAILS = new Set([
   "connected", "role", "elapsedMs", "count", "authenticated",
   "summary", "networkOnline", "ready", "durationMs", "line", "column", "source", "bytes", "kind", "profilePresent", "vehiclePresent",
   "seq", "target", "tag", "view", "action", "service", "method", "statusCode", "ok", "errorType", "component", "event", "state", "result",
-  "status", "accepted", "registered", "provider", "originAvailable", "destinationAvailable"
+  "status", "accepted", "registered", "provider", "originAvailable", "destinationAvailable", "errorCode", "errorMessage"
 ]);
 
 function cleanDetails(value) {
@@ -36,8 +36,10 @@ function cleanDetails(value) {
     if (typeof raw === "boolean") clean[key] = raw;
     else if (typeof raw === "number" && Number.isFinite(raw)) clean[key] = Math.max(0, Math.min(raw, 10_000_000));
     else if (typeof raw === "string") {
-      const text = raw.slice(0, key === "summary" ? 120 : 64);
-      if (/^[A-Za-z0-9_.:,|+ -]*$/.test(text)) clean[key] = text;
+      const text = raw.slice(0, key === "summary" || key === "errorMessage" ? 120 : key === "errorCode" ? 80 : 64);
+      if (key === "errorMessage" && /^[A-Za-z0-9_.:,|+ /()[\\]-]*$/.test(text)) clean[key] = text;
+      else if (key === "errorCode" && /^[A-Za-z0-9_./-]*$/.test(text)) clean[key] = text;
+      else if (/^[A-Za-z0-9_.:,|+ -]*$/.test(text)) clean[key] = text;
     }
   }
   return clean;
