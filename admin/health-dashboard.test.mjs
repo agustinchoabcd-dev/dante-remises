@@ -8,7 +8,7 @@ test("health summary ignores intentional local GPS inactivity but preserves actu
     firebase:{status:"good",data:{diagnosticsSync:{pendingEvents:0}}},
     errors:{status:"bad",summary:"Error de red"}
   };
-  assert.deepEqual(summarizeHealthReports(reports),{status:"bad",label:"Error",failures:1,warnings:0,pendingEvents:0,sections:3});
+  assert.deepEqual(summarizeHealthReports(reports),{status:"bad",label:"Error",failures:1,warnings:0,pendingEvents:0,sections:3,countScope:"sections"});
 });
 test("health summary warns on pending telemetry without inventing a system outage",()=>{
   const summary=summarizeHealthReports({firebase:{status:"good",data:{diagnosticsSync:{pendingEvents:171}}}});
@@ -100,4 +100,11 @@ test("diagnostic window reports retained capacity and sequence bounds",()=>{
  const events=[{seq:825},{seq:1324}];
  const report=JSON.parse(buildHealthExport({diagnostics:events}));
  assert.deepEqual(report.diagnosticWindow,{retainedEvents:2,capacity:500,firstSequence:825,lastSequence:1324});
+});
+
+test("health summary counts section states, not raw console log entries",()=>{
+  const summary=summarizeHealthReports({errors:{status:"warn",data:{retainedErrorAndWarningEvents:418}}});
+  assert.equal(summary.failures,0);
+  assert.equal(summary.warnings,1);
+  assert.equal(summary.countScope,"sections");
 });
