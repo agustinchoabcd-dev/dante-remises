@@ -894,8 +894,10 @@ function renderAdminOperationalHealth(){
     registrationStatus:byId('tripAlertRegistrationStatus')?.textContent||'Sin estado visible',
     recentPushEvents:pushEvents.slice(-40).map(event=>({at:event.at,type:event.type,details:event.details}))
    }),
-   panel('errors','Errores y logs',errorTone,errors.length+' eventos de error/advertencia · '+lastError,{
+   panel('errors','Errores y logs',errorTone,errors.length+' eventos de error/advertencia retenidos (máx. 500) · '+lastError,{
+    retainedErrorEvents:errors.length,
     totalErrorEvents:errors.length,
+    eventWindow:{retainedEvents:events.length,capacity:500,firstSequence:events[0]?.seq??null,lastSequence:events.at(-1)?.seq??null},
     latestError:lastError,
     recentErrors:latestErrors.map(event=>({at:event.at,type:event.type,details:event.details})),
     diagnosticQueue:{pending:diagnostics.pendingCount,status:diagnostics.syncStatus,lastError:diagnostics.syncError||''}
@@ -908,7 +910,7 @@ function renderAdminOperationalHealth(){
   root.innerHTML=reports.join('');
   for(const id of expanded){const item=root.querySelector('details[data-health-panel="'+id+'"]');if(item)item.open=true;}
   const updated=byId('adminOperationalHealthUpdatedAt');
-  if(updated)updated.textContent='Actualizado '+new Date().toLocaleTimeString('es-AR')+' · sesión '+esc(diagnostics.sessionId.slice(0,14))+' · '+events.length+' eventos locales';
+  if(updated)updated.textContent='Actualizado '+new Date().toLocaleTimeString('es-AR')+' · sesión '+esc(diagnostics.sessionId.slice(0,14))+' · '+events.length+' eventos retenidos';
   return true;
  }
 window.addEventListener('online',renderAdminOperationalHealth);
