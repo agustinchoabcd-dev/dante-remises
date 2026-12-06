@@ -84,3 +84,24 @@ test("does not instrument its own diagnostics upload endpoint", async () => {
   assert.equal(events.length, 0);
   stop();
 });
+
+test("captures useful redacted console error context without leaking private values",()=>{
+ const runtime=fakeRuntime();const events=[];
+ const stop=installAppTelemetry({runtime,monitor:{mark:(type,details)=>events.push({type,details})}});
+ const error=new Error("Permission denied for https://firebase.example.test/private?auth=secret-token user@example.com 555-123-4567");
+ error.code="PERMISSION_DENIED";
+ error.stack="Error: Permission denied\\n    at updateStatus (/assets/driver.mjs:55:8)";
+ runtime.console.error(error);
+ const event=events[0];
+ assert.equal(event.type,"console.error");
+ assert.equal(event.details.errorType,"Error");
+ assert.equal(event.details.errorCode,"PERMISSION_DENIED");
+ assert.equal(event.details.source,"driver.mjs");
+ assert.equal(event.details.line,55);
+ assert.equal(event.details.column,8);
+ assert.match(event.details.errorMessage,/URL/);
+ assert.match(event.details.errorMessage,/EMAIL/);
+ assert.match(event.details.errorMessage,/NUMBER/);
+ assert.doesNotMatch(JSON.stringify(event),/secret-token|example\.com|555-123/);
+ stop();
+});
