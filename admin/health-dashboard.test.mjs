@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summarizeGpsMeasurements, summarizeHealthReports, summarizeDiagnosticErrors, buildHealthExport, setLatestLocalChecks, getLatestLocalChecks } from "./health-dashboard.mjs";
+import { summarizeGpsMeasurements, summarizeHealthReports, summarizeDiagnosticErrors, buildHealthExport, setLatestLocalChecks, getLatestLocalChecks, acquireBestGpsFix } from "./health-dashboard.mjs";
 
 test("health summary ignores intentional local GPS inactivity but preserves actual errors",()=>{
   const reports={
@@ -107,4 +107,28 @@ test("health summary counts section states, not raw console log entries",()=>{
   assert.equal(summary.failures,0);
   assert.equal(summary.warnings,1);
   assert.equal(summary.countScope,"sections");
+});
+
+test("manual GPS acquisition waits for the best fix and ends once precision is at most 25 metres",async()=>{
+ let success,watchCleared=null;
+ const promise=acquireBestGpsFix({
+  watchPositionImpl:(onPosition)=>{success=onPosition;return "watch-1";},
+  clearWatchImpl:id=>{watchCleared=id;},
+  timeoutMs:1000,
+  setTimer:()=>99,
+  clearTimer:()=>{}
+ });
+ success({timestamp:1000,coords:{accuracy:100}});
+ success({timestamp:2000,coords:{accuracy:15}});
+ const result=await promise;
+ assert.equal(result.position.coords.accuracy,15);
+ assert.equal(result.sampleCount,2);
+ assert.equal(result.targetAccuracyReached,true);
+ assert.equal(watchCleared,"watch-1");
+});
+
+test("GPS summary includes the number of samples and whether the precision target was reached",()=>{
+ const result=summarizeGpsMeasurements([{type:"measure",name:"gps.manual.diagnostic",durationMs:5200,details:{accuracyMeters:15,ageMs:20,failed:0,sampleCount:4,targetAccuracyReached:1}}]);
+ assert.equal(result.latestManualDiagnostic.sampleCount,4);
+ assert.equal(result.latestManualDiagnostic.targetAccuracyReached,true);
 });
