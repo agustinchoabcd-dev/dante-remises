@@ -28,27 +28,27 @@ function serviceForUrl(value, base) {
 
 function safeErrorMetadata(error) {
   if (!(error instanceof Error)) return {};
-  let message=String(error.message||"")
-    .replace(/https?:\\/\\/[^\\s"'<>]+/gi,"[url]")
-    .replace(/\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b/gi,"[email]")
-    .replace(/\\b(?:\\+?\\d[\\d(). -]{7,}\\d)\\b/g,"[number]")
-    .replace(/\\beyJ[A-Za-z0-9_-]{20,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\b/g,"[token]")
-    .replace(/([?&](?:auth|token|key|api_key)=)[^&\\s]+/gi,"$1[redacted]")
-    .replace(/\\b[A-Za-z0-9_-]{40,}\\b/g,"[redacted]")
-    .replace(/\\s+/g," ").trim().slice(0,120);
+  const message=String(error.message||"")
+    .replace(/https?:\/\/[^\s"'<>]+/gi,"URL")
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,"EMAIL")
+    .replace(/\b(?:\+?\d[\d(). -]{7,}\d)\b/g,"NUMBER")
+    .replace(/\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,"TOKEN")
+    .replace(/([?&](?:auth|token|key|api_key)=)[^&\s]+/gi,"$1REDACTED")
+    .replace(/\b[A-Za-z0-9_-]{40,}\b/g,"REDACTED")
+    .replace(/[^\w .,:|+()/=-]/g," ")
+    .replace(/\s+/g," ").trim().slice(0,120);
   const code=String(error.code||"").slice(0,80);
   const stack=String(error.stack||"");
-  const match=stack.match(/(?:\\/|^)([^/\\s?#]+\\.(?:m?js|html)):(\\d+):(\\d+)/m);
+  const match=stack.match(/([^/\s?#]+\.(?:m?js|html)):(\d+):(\d+)/m);
   const source=(match?.[1]||"").slice(0,64);
   return {
     errorType:String(error.name||"Error").slice(0,64),
-    ...(code&&/^[A-Za-z0-9_.\\/-]+$/.test(code)?{errorCode:code}:{}),
+    ...(code&&/^[A-Za-z0-9_./-]+$/.test(code)?{errorCode:code}:{}),
     ...(message?{errorMessage:message}:{}),
     ...(source&&/^[A-Za-z0-9_.-]+$/.test(source)?{source}:{}),
     ...(match?{line:Number(match[2]),column:Number(match[3])}:{})
   };
 }
-
 export function installAppTelemetry({ runtime = globalThis, monitor } = {}) {
   if (!monitor || typeof monitor.mark !== "function") throw new TypeError("A diagnostics monitor is required");
   const doc = runtime.document;
