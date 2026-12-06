@@ -1,5 +1,5 @@
 const DEFAULT_LIMIT=300;
-function percentile(values,fraction){if(!values.length)return 0;const sorted=[...values].sort((a,b)=>a-b);return sorted[Math.min(sorted.length-1,Math.ceil(sorted.length*fraction)-1)]}
+function percentile(values,fraction){if(!values.length)return 0;const sorted=[...values].sort((a,b)=>a-b);const position=(sorted.length-1)*fraction;const lower=Math.floor(position),upper=Math.ceil(position);return sorted[lower]+(sorted[upper]-sorted[lower])*(position-lower)}
 export function createPerformanceMonitor({maxEntries=DEFAULT_LIMIT,exposeGlobal=true,observeLongTasks=true}={}){
  const now=()=>globalThis.performance?.now?.()??Date.now(),records=[];let observer=null;
  function push(entry){records.push(entry);if(records.length>maxEntries)records.splice(0,records.length-maxEntries);return entry}
