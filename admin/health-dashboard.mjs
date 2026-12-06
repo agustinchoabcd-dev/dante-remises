@@ -92,6 +92,40 @@ export function summarizeDiagnosticErrors(events = []) {
   }
   return {total,groups:[...groups.values()].sort((a,b)=>b.count-a.count)};
 }
+export function refreshDiagnosticReportData(report,{events=[],capacity=500,pendingCount=0,syncStatus="unknown",syncError="",lastUploadAt=null,lastAttempt=null}={}) {
+  if(!report||typeof report!=="object")return report;
+  const retained=Array.isArray(events)?events:[];
+  const errorEvents=retained.filter(item=>{
+    const type=String(item?.type||"");
+    return type==="js.error"||type==="js.unhandled_rejection"||type==="console.error"||type==="console.warn"||type.endsWith(".error")||(type==="firebase.operation"&&String(item?.details?.action||"").endsWith(".error"));
+  });
+  const latest=errorEvents.at(-1)||null;
+  const source=latest?.details?.source?(latest.details.source+(latest.details.line?":"+latest.details.line+":"+(latest.details.column||0))):"";
+  const latestError=latest?latest.type+" · "+(latest.details?.code||latest.details?.name||latest.details?.errorType||"")+(source?" · "+source:"")+" · "+new Date(latest.at).toLocaleTimeString("es-AR"):"No se registran errores ni advertencias en esta sesión.";
+  const windowInfo={retainedEvents:retained.length,capacity,firstSequence:retained[0]?.seq??null,lastSequence:retained.at(-1)?.seq??null};
+  const pending=Math.max(0,Number(pendingCount)||0);
+  const errorSection=report.sections?.errors;
+  if(errorSection?.data){
+    Object.assign(errorSection.data,{
+      retainedErrorAndWarningEvents:errorEvents.length,
+      eventWindow:windowInfo,
+      latestError,
+      recentErrors:errorEvents.slice(-30).map(event=>({at:event.at,type:event.type,details:event.details})).reverse(),
+      recentErrorSamples:Math.min(errorEvents.length,30),
+      recentErrorSampleLimit:30,
+      diagnosticQueue:{pending,status:String(syncStatus||"unknown"),lastError:String(syncError||"")}
+    });
+    errorSection.status=errorEvents.length?"warn":"good";
+    errorSection.summary=errorEvents.length?errorEvents.length+" eventos de error/advertencia retenidos (máx. "+capacity+") · "+latestError:"No se registran errores ni advertencias en esta sesión.";
+  }
+  const sync=report.sections?.firebase?.data?.diagnosticsSync;
+  if(sync)Object.assign(sync,{status:String(syncStatus||"unknown"),pendingEvents:pending,lastUploadAt,lastError:String(syncError||""),lastAttempt});
+  report.recentDiagnosticEvents=retained;
+  report.diagnosticErrors=summarizeDiagnosticErrors(retained);
+  report.diagnosticWindow=windowInfo;
+  return report;
+}
+
 export function summarizeHealthReports(reports = {}) {
   const entries=Object.entries(reports);
   const failures=entries.filter(([,report])=>report.status==="bad");
