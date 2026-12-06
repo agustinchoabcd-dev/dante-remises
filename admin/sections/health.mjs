@@ -19,6 +19,7 @@ function refreshReportSnapshot(content) {
     report.checksStatus=report.checks.length?"completed":"not_run";
     report.checksCapturedAt=getLatestLocalChecksCapturedAt();
     report.diagnosticErrors=summarizeDiagnosticErrors(report.recentDiagnosticEvents);
+    report.diagnosticWindow={retainedEvents:report.recentDiagnosticEvents.length,capacity:500,firstSequence:report.recentDiagnosticEvents[0]?.seq??null,lastSequence:report.recentDiagnosticEvents.at(-1)?.seq??null};
     report.recentDiagnosticEvents=diagnostics.snapshot();
     report.diagnosticsSession={sessionId:diagnostics.sessionId,startedAt:diagnostics.startedAt,pendingCount:diagnostics.pendingCount,syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt};
     if(report.sections?.firebase?.data?.diagnosticsSync) {
@@ -193,6 +194,7 @@ export function mount({ renderAdminOperationalHealth, root }) {
           report.checksStatus = report.checks.length?"completed":"not_run";
           report.checksCapturedAt = getLatestLocalChecksCapturedAt();
           report.diagnosticErrors = summarizeDiagnosticErrors(report.recentDiagnosticEvents);
+          report.diagnosticWindow = {retainedEvents:report.recentDiagnosticEvents.length,capacity:500,firstSequence:report.recentDiagnosticEvents[0]?.seq??null,lastSequence:report.recentDiagnosticEvents.at(-1)?.seq??null};
           report.performance = performanceMonitor.summary();
           report.performanceRecords = performanceMonitor.records;
           report.gpsQuality = summarizeGpsMeasurements(performanceMonitor.records,report.sections?.["fleet-gps"]?.data?.gps);
