@@ -1,6 +1,6 @@
 import { performanceMonitor } from "../perf-monitor.mjs";
 import { diagnostics } from "../diagnostics-monitor.mjs";
-import { getCurrentPosition, isGeolocationAvailable, requestPreciseLocationPermission } from "../native-bridge.js";
+import { watchPosition, clearWatch, isGeolocationAvailable, requestPreciseLocationPermission } from "../native-bridge.js";
 
 const STATUS_LABELS = Object.freeze({good:"Correcto",warn:"Revisar",bad:"Error"});
 let latestLocalChecks = [];
@@ -64,7 +64,7 @@ export function summarizeGpsMeasurements(records = [], currentTracking = null) {
     latestManualDiagnostic:latest?{
       accuracyMeters:Number.isFinite(manualAccuracy)&&manualAccuracy>0?Number(manualAccuracy.toFixed(1)):null,
       quality:manualQuality,status:manualStatus,durationMs:Number.isFinite(latest.durationMs)?Number(latest.durationMs.toFixed(1)):null,
-      ageMs:Number.isFinite(Number(latest.details?.ageMs))?Number(latest.details.ageMs):null,failed:manualFailed
+      ageMs:Number.isFinite(Number(latest.details?.ageMs))?Number(latest.details.ageMs):null,sampleCount:Number.isFinite(Number(latest.details?.sampleCount))?Number(latest.details.sampleCount):null,targetAccuracyReached:Number(latest.details?.targetAccuracyReached)===1,failed:manualFailed
     }:null,
     trackingState:tracking
   };
@@ -200,6 +200,45 @@ export function enhanceAdminHealth(content) {
   content.prepend(dashboard);
   return true;
 }
+export function acquireBestGpsFix({
+  watchPositionImpl=watchPosition,
+  clearWatchImpl=clearWatch,
+  targetAccuracyMeters=25,
+  timeoutMs=20_000,
+  setTimer=globalThis.setTimeout,
+  clearTimer=globalThis.clearTimeout
+}={}) {
+  return new Promise((resolve,reject)=>{
+    let watchId=null,best=null,sampleCount=0,timer=null,settled=false;
+    const finish=(error=null,position=best)=>{
+      if(settled)return;
+      settled=true;
+      if(timer!==null)clearTimer(timer);
+      if(watchId!==null&&watchId!==undefined){try{clearWatchImpl(watchId)}catch{}}
+      if(position){
+        resolve({position,sampleCount,targetAccuracyReached:Number(position.coords?.accuracy)<=targetAccuracyMeters});
+      }else{
+        reject(error||{code:3,message:"No se obtuvo ninguna posición GPS durante la ventana de adquisición."});
+      }
+    };
+    timer=setTimer(()=>finish(null,best),timeoutMs);
+    try{
+      watchId=watchPositionImpl(position=>{
+        if(!position?.coords)return;
+        sampleCount++;
+        const accuracy=Number(position.coords.accuracy);
+        if(!Number.isFinite(accuracy)||accuracy<=0)return;
+        if(!best||accuracy<Number(best.coords?.accuracy))best=position;
+        if(accuracy<=targetAccuracyMeters)finish(null,position);
+      },error=>finish(error,best),{
+        enableHighAccuracy:true,maximumAge:0,timeout:timeoutMs,
+        interval:1000,minimumUpdateInterval:1000,enableLocationFallback:true
+      });
+      if(watchId===null||watchId===undefined)finish({code:2,message:"No se pudo iniciar la adquisición GPS."});
+    }catch(error){finish(error,best)}
+  });
+}
+
 export async function runLocalChecks(doc,content) {
   const win=doc.defaultView||globalThis.window||globalThis;
   const nav=win.navigator||{};
@@ -221,7 +260,8 @@ export async function runLocalChecks(doc,content) {
       checks.push({label:"Prueba GPS real",status:"warn",detail:"No se obtuvo permiso de ubicación precisa. No se obtuvo ni guardó una posición."});
     }
     else {
-      const position=await new Promise((resolve,reject)=>getCurrentPosition(resolve,reject,{enableHighAccuracy:true,maximumAge:0,timeout:20000}));
+      const acquisition=await acquireBestGpsFix({targetAccuracyMeters:25,timeoutMs:20_000});
+      const position=acquisition.position;
       const accuracy=Number(position?.coords?.accuracy);
       const ageMs=Math.max(0,Date.now()-Number(position?.timestamp||Date.now()));
       const elapsedMs=Math.max(0,performance.now()-gpsStarted);
@@ -230,9 +270,9 @@ export async function runLocalChecks(doc,content) {
         checks.push({label:"Prueba GPS real",status:"warn",detail:"El proveedor no informó una precisión válida."});
       }
       else {
-        performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{accuracyMeters:accuracy,ageMs,failed:0});
+        performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{accuracyMeters:accuracy,ageMs,failed:0,sampleCount:acquisition.sampleCount,targetAccuracyReached:acquisition.targetAccuracyReached?1:0});
         const quality=accuracy<=25?"Alta":accuracy<=75?"Media":"Baja";
-        checks.push({label:"Prueba GPS real",status:accuracy<=25?"good":accuracy<=75?"warn":"bad",detail:"Precisión informada ±"+Math.round(accuracy)+" m ("+quality+") · respuesta "+Math.round(elapsedMs)+" ms · antigüedad "+Math.round(ageMs)+" ms. Coordenadas no guardadas."});
+        checks.push({label:"Prueba GPS real",status:accuracy<=25?"good":accuracy<=75?"warn":"bad",detail:"Mejor precisión obtenida ±"+Math.round(accuracy)+" m ("+quality+") · "+acquisition.sampleCount+" muestras · "+(acquisition.targetAccuracyReached?"objetivo ≤25 m alcanzado":"no se alcanzó el objetivo ≤25 m")+" · "+Math.round(elapsedMs)+" ms · antigüedad "+Math.round(ageMs)+" ms. Coordenadas no guardadas."});
       }
     }
   } catch(error) {
