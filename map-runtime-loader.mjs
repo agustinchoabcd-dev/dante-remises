@@ -91,15 +91,27 @@ export function createMapRuntimeLoader({
     if (loading) return loading;
 
     loading = (async () => {
-      const [mapboxStyle, mapboxScript] = await Promise.all([
-        ensureStyle(MAP_STYLES[1]),
-        ensureScript(MAP_ENGINE_SCRIPTS[1])
-      ]);
-      let mapboxReady = mapboxStyle && mapboxScript && !!windowRef.mapboxgl;
+      const configScripts = MAP_SUPPORT_SCRIPTS.slice(0, 2);
+      const configReady = await Promise.all(configScripts.map(ensureScript));
+      if (configReady.some(ready => !ready)) throw new Error("No se pudo cargar la configuración del mapa.");
+
+      const mapboxConfigured = typeof windowRef.DANTE_MAPBOX_TOKEN === "string" &&
+        windowRef.DANTE_MAPBOX_TOKEN.trim().length > 0;
+      let mapboxReady = false;
+
+      if (mapboxConfigured) {
+        const [mapboxStyle, mapboxScript] = await Promise.all([
+          ensureStyle(MAP_STYLES[1]),
+          ensureScript(MAP_ENGINE_SCRIPTS[1])
+        ]);
+        mapboxReady = mapboxStyle && mapboxScript && !!windowRef.mapboxgl;
+        if (!mapboxReady) {
+          windowRef.mapboxgl = undefined;
+          loadedScripts.delete(MAP_ENGINE_SCRIPTS[1].src);
+        }
+      }
 
       if (!mapboxReady) {
-        windowRef.mapboxgl = undefined;
-        loadedScripts.delete(MAP_ENGINE_SCRIPTS[1].src);
         const [leafletStyle, leafletScript] = await Promise.all([
           ensureStyle(MAP_STYLES[0]),
           ensureScript(MAP_ENGINE_SCRIPTS[0])
@@ -111,9 +123,7 @@ export function createMapRuntimeLoader({
           throw new Error("No se pudo cargar ningún motor cartográfico compatible.");
         }
       }
-      const configScripts = MAP_SUPPORT_SCRIPTS.slice(0, 2);
-      const configReady = await Promise.all(configScripts.map(ensureScript));
-      if (configReady.some(ready => !ready)) throw new Error("No se pudo cargar la configuración del mapa.");
+
       const runtimeScripts = MAP_SUPPORT_SCRIPTS.slice(2);
       const runtimeReady = await Promise.all(runtimeScripts.map(ensureScript));
       if (runtimeReady.some(ready => !ready)) throw new Error("No se pudieron cargar los componentes del mapa.");
