@@ -100,7 +100,7 @@ export function refreshDiagnosticReportData(report,{events=[],capacity=500,pendi
     return type==="js.error"||type==="js.unhandled_rejection"||type==="console.error"||type==="console.warn"||type.endsWith(".error")||(type==="firebase.operation"&&String(item?.details?.action||"").endsWith(".error"));
   });
   const latest=errorEvents.at(-1)||null;
-  const source=latest?.details?.source?(latest.details.source+(latest.details.line?":"+latest.details.line+":"+(latest.details.column||0))):"";
+  const source=latest?.details?.source?String(latest.details.source)+(latest.details.line?":"+latest.details.line+":"+(latest.details.column||0)):"";
   const latestError=latest?latest.type+" · "+(latest.details?.code||latest.details?.name||latest.details?.errorType||"")+(source?" · "+source:"")+" · "+new Date(latest.at).toLocaleTimeString("es-AR"):"No se registran errores ni advertencias en esta sesión.";
   const windowInfo={retainedEvents:retained.length,capacity,firstSequence:retained[0]?.seq??null,lastSequence:retained.at(-1)?.seq??null};
   const pending=Math.max(0,Number(pendingCount)||0);
