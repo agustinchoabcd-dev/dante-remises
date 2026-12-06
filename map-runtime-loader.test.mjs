@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createMapRuntimeLoader, mapRuntimeResources } from "./map-runtime-loader.mjs";
 
-function fakeBrowser({ failAt = null } = {}) {
+function fakeBrowser({ failAt = null, mapboxToken = "" } = {}) {
   const appended = [];
-  const window = {};
+  const window = { DANTE_MAPBOX_TOKEN: mapboxToken };
   const document = {
     head: {
       appendChild(element) {
@@ -41,12 +41,13 @@ test("map styles and scripts load once, in dependency order", async () => {
 
   assert.equal(first, browser.window.DanteMap);
   assert.equal(second, browser.window.DanteMap);
-  assert.deepEqual(browser.appended.slice(0, 2), [
-    "https://api.mapbox.com/mapbox-gl-js/v3.35.0/mapbox-gl.css",
-    "https://api.mapbox.com/mapbox-gl-js/v3.35.0/mapbox-gl.js"
+  assert.deepEqual(browser.appended.slice(0, 2), ["js/mapbox-config.js","js/geocoding-config.js"]);
+  assert.deepEqual(browser.appended.slice(2), [
+    "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
+    "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
+    "js/dante-geocoding.js","js/dante-map.js"
   ]);
-  assert.deepEqual(browser.appended.slice(2), mapRuntimeResources.scripts.slice(2).map(item => item.src));
-  assert.equal(browser.appended.some(url => url.includes("leaflet")), false);
+  assert.equal(browser.appended.some(url => url.includes("mapbox-gl")), false);
 });
 
 test("failed map loading rejects and permits a later retry", async () => {
@@ -70,7 +71,7 @@ test("failed map loading rejects and permits a later retry", async () => {
 });
 
 test("Mapbox CDN failure falls back to the Leaflet engine", async () => {
-  const browser = fakeBrowser({ failAt: "https://api.mapbox.com/mapbox-gl-js/v3.35.0/mapbox-gl.js" });
+  const browser = fakeBrowser({ failAt: "https://api.mapbox.com/mapbox-gl-js/v3.35.0/mapbox-gl.js", mapboxToken:"pk.test-token" });
   const ensureMapRuntime = createMapRuntimeLoader(browser);
 
   const map = await ensureMapRuntime();
@@ -81,7 +82,7 @@ test("Mapbox CDN failure falls back to the Leaflet engine", async () => {
 });
 
 test("Mapbox success avoids downloading the unused Leaflet fallback", async () => {
-  const browser = fakeBrowser();
+  const browser = fakeBrowser({mapboxToken:"pk.test-token"});
   const ensureMapRuntime = createMapRuntimeLoader(browser);
   await ensureMapRuntime();
   assert.ok(browser.window.mapboxgl);
@@ -105,11 +106,18 @@ test("loading fails only when neither rendering engine is available", async () =
 });
 
 test("Mapbox failure loads only the Leaflet fallback engine",async()=>{
- const browser=fakeBrowser({failAt:"https://api.mapbox.com/mapbox-gl-js/v3.35.0/mapbox-gl.js"});
+ const browser=fakeBrowser({failAt:"https://api.mapbox.com/mapbox-gl-js/v3.35.0/mapbox-gl.js",mapboxToken:"pk.test-token"});
  const ensureMapRuntime=createMapRuntimeLoader(browser);
  await ensureMapRuntime();
  assert.equal(browser.appended.some(url=>url==="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"),true);
  assert.equal(browser.appended.some(url=>url==="https://api.mapbox.com/mapbox-gl-js/v3.35.0/mapbox-gl.js"),true);
  assert.ok(browser.window.L);
  assert.equal(browser.window.mapboxgl,undefined);
+});
+
+test("Mapbox is not downloaded when no public token is configured",async()=>{
+ const browser=fakeBrowser();
+ await createMapRuntimeLoader(browser)();
+ assert.equal(browser.appended.some(url=>url.includes("mapbox-gl")),false);
+ assert.ok(browser.window.L);
 });
