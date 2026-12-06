@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summarizeGpsMeasurements, summarizeHealthReports, summarizeDiagnosticErrors, buildHealthExport, setLatestLocalChecks, getLatestLocalChecks, acquireBestGpsFix } from "./health-dashboard.mjs";
+import { summarizeGpsMeasurements, summarizeHealthReports, summarizeDiagnosticErrors, refreshDiagnosticReportData, buildHealthExport, setLatestLocalChecks, getLatestLocalChecks, acquireBestGpsFix } from "./health-dashboard.mjs";
 
 test("health summary ignores intentional local GPS inactivity but preserves actual errors",()=>{
   const reports={
@@ -131,4 +131,20 @@ test("GPS summary includes the number of samples and whether the precision targe
  const result=summarizeGpsMeasurements([{type:"measure",name:"gps.manual.diagnostic",durationMs:5200,details:{accuracyMeters:15,ageMs:20,failed:0,sampleCount:4,targetAccuracyReached:1}}]);
  assert.equal(result.latestManualDiagnostic.sampleCount,4);
  assert.equal(result.latestManualDiagnostic.targetAccuracyReached,true);
+});
+
+test("refreshing a health export synchronizes the diagnostic queue and error window",()=>{
+ const report={sections:{
+  firebase:{data:{diagnosticsSync:{pendingEvents:1,status:"ok"}}},
+  errors:{status:"warn",summary:"stale",data:{retainedErrorAndWarningEvents:333,eventWindow:{retainedEvents:500,capacity:500,firstSequence:1,lastSequence:500},diagnosticQueue:{pending:23,status:"ok",lastError:""}}}
+ }};
+ const events=[{seq:901,at:1000,type:"console.error",details:{errorType:"Error",source:"mapbox-gl.js",line:42,column:70933}}];
+ refreshDiagnosticReportData(report,{events,capacity:500,pendingCount:1,syncStatus:"ok"});
+ assert.equal(report.sections.errors.data.diagnosticQueue.pending,1);
+ assert.equal(report.sections.firebase.data.diagnosticsSync.pendingEvents,1);
+ assert.equal(report.sections.errors.data.retainedErrorAndWarningEvents,1);
+ assert.equal(report.sections.errors.data.eventWindow.firstSequence,901);
+ assert.equal(report.sections.errors.data.eventWindow.lastSequence,901);
+ assert.equal(report.diagnosticErrors.total,1);
+ assert.equal(report.recentDiagnosticEvents.length,1);
 });
