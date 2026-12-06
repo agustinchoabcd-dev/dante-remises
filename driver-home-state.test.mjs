@@ -79,3 +79,9 @@ test("driver GPS rejects impossible jumps but accepts plausible vehicle movement
  const normal=validateDriverLocationFix({timestamp:now,coords:{latitude:-32.0705,longitude:-64.5300,accuracy:8}},{now,previous});
  assert.equal(normal.accepted,true);
 });
+
+test("driver GPS rejects medium precision fixes above the 25 metre operational threshold",()=>{
+ const now=1_800_000_000_000;
+ assert.equal(validateDriverLocationFix({timestamp:now,coords:{latitude:-32,longitude:-64,accuracy:25}},{now}).accepted,true);
+ assert.equal(validateDriverLocationFix({timestamp:now,coords:{latitude:-32,longitude:-64,accuracy:26}},{now}).reason,"poor_accuracy");
+});
