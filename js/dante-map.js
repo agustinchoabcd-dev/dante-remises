@@ -770,7 +770,7 @@
 
   function create(container, center, zoom, locationIqKey) {
     let supported = false;
-    try { supported = !!(window.mapboxgl && MAPBOX_TOKEN && mapboxgl.supported()); }
+    try { supported = window.DANTE_FORCE_LEAFLET !== true && !!(window.mapboxgl && MAPBOX_TOKEN && mapboxgl.supported()); }
     catch (error) { console.warn('No se pudo comprobar WebGL2; se usará Leaflet:', error); }
     if (supported) {
       try {
@@ -918,7 +918,7 @@
     buildMovingGradient,
     buildProgressGradient,
     routeGeometryLengthMeters,
-    get backendPreference() { return MAPBOX_TOKEN && window.mapboxgl && mapboxgl.supported() ? 'mapbox' : 'leaflet'; },
+    get backendPreference() { return window.DANTE_FORCE_LEAFLET !== true && MAPBOX_TOKEN && window.mapboxgl && mapboxgl.supported() ? 'mapbox' : 'leaflet'; },
     get tokenConfigured() { return !!MAPBOX_TOKEN; },
     get routingProvider() { return GEOAPIFY_KEY ? 'geoapify' : (MAPBOX_TOKEN ? 'mapbox' : 'none'); }
   });
