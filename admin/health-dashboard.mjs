@@ -282,7 +282,9 @@ export async function runLocalChecks(doc,content) {
     checks.push({label:"Prueba GPS real",status:"bad",detail:"No se obtuvo posición en "+Math.round(elapsedMs)+" ms · "+errorLabel+" · código "+(Number(error?.code)||"sin código")});
   }
   const mapReady=!!win.DanteMap;
-  checks.push({label:"Motor cartográfico",status:mapReady?"good":"warn",detail:mapReady?"El motor de mapas ya está cargado.":"Todavía no se cargó; se inicializa cuando una función necesita el mapa."});
+  const mapBackend=String(win.DANTE_MAP_ENGINE_LAST_USED||win.DanteMap?.backendPreference||"desconocido");
+  const mapTokenConfigured=win.DanteMap?.tokenConfigured===true;
+  checks.push({label:"Motor cartográfico",status:mapReady?"good":"warn",detail:mapReady?"Motor: "+mapBackend+" · token Mapbox: "+(mapTokenConfigured?"configurado":"no configurado")+".":"Todavía no se cargó; se inicializa cuando una función necesita el mapa."});
   const firebase=reports.firebase?.data?.realtimeDatabase?.connected;
   checks.push({label:"Firebase RTDB",status:firebase===true?"good":firebase===false?"bad":"warn",detail:firebase===true?"Conexión confirmada en el último informe.":firebase===false?"El último informe indica desconexión.":"No hay dato suficiente en el informe actual."});
   const pending=Number(reports.firebase?.data?.diagnosticsSync?.pendingEvents)||0;
