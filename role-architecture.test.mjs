@@ -460,7 +460,7 @@ test("driver location fixes are validated and published without re-registering o
  assert.match(html,/validateDriverLocationFix\(pos/);
  assert.match(html,/driverLocationDisconnectPaths\.has\(locationPath\)/);
  assert.match(html,/driverLocationDisconnectPaths\.clear\(\)/);
- assert.match(html,/maximumAge:5000,timeout:20000,interval:2500,minimumUpdateInterval:1500/);
+ assert.match(html,/maximumAge:0,timeout:30000,interval:2000,minimumUpdateInterval:1000/);
 });
 
 test("location permission is requested only when a location feature is used",()=>{
