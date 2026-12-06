@@ -278,6 +278,7 @@ export function createDiagnosticsMonitor({
     startedAt,
     snapshot: () => events.map(event => ({ ...event, details: { ...event.details } })),
     get pendingCount() { return Math.max(0, revision - uploadedRevision); },
+    get maxEvents() { return MAX_EVENTS; },
     get syncStatus() { return lastUploadStatus; },
     get syncError() { return lastUploadError; },
     get lastUploadAt() { return lastUploadAt; },
