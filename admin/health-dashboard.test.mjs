@@ -95,3 +95,9 @@ test("report explicitly distinguishes checks not run from checks completed",()=>
   assert.ok(done.checksCapturedAt);
   setLatestLocalChecks([]);
 });
+
+test("diagnostic window reports retained capacity and sequence bounds",()=>{
+ const events=[{seq:825},{seq:1324}];
+ const report=JSON.parse(buildHealthExport({diagnostics:events}));
+ assert.deepEqual(report.diagnosticWindow,{retainedEvents:2,capacity:500,firstSequence:825,lastSequence:1324});
+});
