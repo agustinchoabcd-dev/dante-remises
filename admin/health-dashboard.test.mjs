@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summarizeGpsMeasurements, summarizeHealthReports, buildHealthExport } from "./health-dashboard.mjs";
+import { summarizeGpsMeasurements, summarizeHealthReports, buildHealthExport, setLatestLocalChecks, getLatestLocalChecks } from "./health-dashboard.mjs";
 
 test("health summary ignores intentional local GPS inactivity but preserves actual errors",()=>{
   const reports={
@@ -42,4 +42,34 @@ test("full health export retains every available diagnostic and performance reco
   const report=JSON.parse(buildHealthExport({diagnostics:diagnosticEvents,performanceRecords}));
   assert.equal(report.recentDiagnosticEvents.length,140);
   assert.equal(report.performanceRecords.length,125);
+});
+
+test("manual GPS diagnostics remain visible and classified separately from tracking history",()=>{
+  const records=[
+    {type:"measure",name:"gps.manual.diagnostic",durationMs:243.7,details:{accuracyMeters:100,ageMs:116,failed:0}},
+    ...Array.from({length:65},(_,i)=>({type:"mark",name:"gps.fix.accepted",details:{accuracyMeters:i===0?2:12,ageMs:25}})),
+    ...Array.from({length:6},()=>({type:"mark",name:"gps.fix.rejected",details:{reasonCode:1}}))
+  ];
+  const result=summarizeGpsMeasurements(records,{watchActive:false,wantsOnline:false,status:"Inactivo en este dispositivo"});
+  assert.equal(result.acceptedFixes,65);
+  assert.equal(result.rejectedFixes,6);
+  assert.equal(result.latestManualDiagnostic.accuracyMeters,100);
+  assert.equal(result.latestManualDiagnostic.quality,"Baja");
+  assert.equal(result.latestManualDiagnostic.status,"bad");
+  assert.equal(result.latestManualDiagnostic.ageMs,116);
+  assert.deepEqual(result.trackingState,{watchActive:false,wantsOnline:false,status:"Inactivo en este dispositivo"});
+});
+test("failed manual GPS checks are retained instead of disappearing from the report",()=>{
+  const result=summarizeGpsMeasurements([{type:"measure",name:"gps.manual.diagnostic",durationMs:200,details:{failed:1,errorCode:3}}]);
+  assert.equal(result.manualDiagnosticCount,1);
+  assert.equal(result.latestManualDiagnostic.status,"bad");
+  assert.equal(result.latestManualDiagnostic.failed,true);
+});
+test("latest local checks survive report regeneration in the same app session",()=>{
+  const checks=[{label:"Prueba GPS real",status:"bad",detail:"Precisión informada ±100 m (Baja)."}];
+  setLatestLocalChecks(checks);
+  assert.deepEqual(getLatestLocalChecks(),checks);
+  const report=JSON.parse(buildHealthExport({reports:{},checks:getLatestLocalChecks()}));
+  assert.deepEqual(report.checks,checks);
+  setLatestLocalChecks([]);
 });
