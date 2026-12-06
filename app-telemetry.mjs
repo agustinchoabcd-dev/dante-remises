@@ -37,6 +37,7 @@ function safeErrorMetadata(error) {
     .replace(/\b[A-Za-z0-9_-]{40,}\b/g,"REDACTED")
     .replace(/[^\w .,:|+()/=-]/g," ")
     .replace(/\s+/g," ").trim().slice(0,120);
+  const technicalMessage=/(permission|denied|unauthori[sz]ed|network|fetch|timeout|timed out|unavailable|not found|failed|failure|invalid|quota|connection|disconnected|cancelled|canceled|blocked|refused|unreachable|error|token|auth)/i.test(message)?message:"";
   const code=String(error.code||"").slice(0,80);
   const stack=String(error.stack||"");
   const match=stack.match(/([^/\s?#]+\.(?:m?js|html)):(\d+):(\d+)/m);
@@ -44,7 +45,7 @@ function safeErrorMetadata(error) {
   return {
     errorType:String(error.name||"Error").slice(0,64),
     ...(code&&/^[A-Za-z0-9_./-]+$/.test(code)?{errorCode:code}:{}),
-    ...(message?{errorMessage:message}:{}),
+    ...(technicalMessage?{errorMessage:technicalMessage}:{}),
     ...(source&&/^[A-Za-z0-9_.-]+$/.test(source)?{source}:{}),
     ...(match?{line:Number(match[2]),column:Number(match[3])}:{})
   };
