@@ -2149,12 +2149,12 @@ async function startDriverGps(){
    perf.mark('gps.permission.unavailable');
    return;
   }
-  const watchOptions={enableHighAccuracy:true,maximumAge:5000,timeout:20000,interval:2500,minimumUpdateInterval:1500,enableLocationFallback:true};
+  const watchOptions={enableHighAccuracy:true,maximumAge:0,timeout:30000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:true};
   let watchId=null;const gpsAcquisitionStartedAt=performance.now();let firstGpsFixRecorded=false;
   const onPosition=async pos=>{
    if(watchId===null||driverWatchId!==watchId||gpsGeneration!==driverGpsGeneration||currentUser?.uid!==gpsUid||currentRole?.role!==gpsRole||(['driver','admin'].includes(gpsRole)&&!driverWantsOnline&&!activeTripId))return;
    const now=Date.now();
-   const validated=validateDriverLocationFix(pos,{previous:latestDriverLocation,now,maxAccuracyMeters:75,maxAgeMs:30_000,maxSpeedMetersPerSecond:70});
+   const validated=validateDriverLocationFix(pos,{previous:latestDriverLocation,now,maxAccuracyMeters:25,maxAgeMs:30_000,maxSpeedMetersPerSecond:70});
    if(!validated.accepted){
     perf.mark('gps.fix.rejected',{accuracyMeters:validated.accuracyMeters??0,ageMs:validated.ageMs??0,reasonCode:validated.reason==='poor_accuracy'?1:validated.reason==='stale_fix'?2:validated.reason==='implausible_jump'?3:4});
     if(byId('driverGpsStatus')){
