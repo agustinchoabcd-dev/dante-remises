@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createMapRuntimeLoader, mapRuntimeResources } from "./map-runtime-loader.mjs";
 
-function fakeBrowser({ failAt = null, mapboxToken = "" } = {}) {
+function fakeBrowser({ failAt = null, mapboxToken = "", forceLeaflet = false } = {}) {
   const appended = [];
-  const window = { DANTE_MAPBOX_TOKEN: mapboxToken };
+  const window = { DANTE_MAPBOX_TOKEN: mapboxToken, DANTE_FORCE_LEAFLET: forceLeaflet };
   const document = {
     head: {
       appendChild(element) {
@@ -117,6 +117,13 @@ test("Mapbox failure loads only the Leaflet fallback engine",async()=>{
 
 test("Mapbox is not downloaded when no public token is configured",async()=>{
  const browser=fakeBrowser();
+ await createMapRuntimeLoader(browser)();
+ assert.equal(browser.appended.some(url=>url.includes("mapbox-gl")),false);
+ assert.ok(browser.window.L);
+});
+
+test("Android can force the stable Leaflet renderer without disabling Mapbox Directions token",async()=>{
+ const browser=fakeBrowser({mapboxToken:"pk.test-token",forceLeaflet:true});
  await createMapRuntimeLoader(browser)();
  assert.equal(browser.appended.some(url=>url.includes("mapbox-gl")),false);
  assert.ok(browser.window.L);
