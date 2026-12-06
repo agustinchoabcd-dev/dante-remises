@@ -4,6 +4,7 @@ import { getCurrentPosition, isGeolocationAvailable, requestPreciseLocationPermi
 
 const STATUS_LABELS = Object.freeze({good:"Correcto",warn:"Revisar",bad:"Error"});
 let latestLocalChecks = [];
+let latestLocalChecksAt = null;
 function element(doc, tag, className, text) {
   const node = doc.createElement(tag);
   if (className) node.className = className;
@@ -19,8 +20,10 @@ function parseReports(content) {
 }
 export function setLatestLocalChecks(checks = []) {
   latestLocalChecks = Array.isArray(checks) ? checks.map(item => ({ label:String(item?.label||""), status:String(item?.status||"neutral"), detail:String(item?.detail||"") })) : [];
+  latestLocalChecksAt = latestLocalChecks.length ? new Date().toISOString() : null;
 }
 export function getLatestLocalChecks() { return latestLocalChecks.map(item => ({ ...item })); }
+export function getLatestLocalChecksCapturedAt() { return latestLocalChecksAt; }
 function percentile(values, fraction) {
   if (!values.length) return null;
   const sorted = [...values].sort((a,b)=>a-b);
@@ -66,6 +69,29 @@ export function summarizeGpsMeasurements(records = [], currentTracking = null) {
     trackingState:tracking
   };
 }
+export function summarizeDiagnosticErrors(events = []) {
+  const groups=new Map();
+  let total=0;
+  for(const event of events) {
+    if(!/error|unhandled_rejection/i.test(String(event?.type||"")))continue;
+    total++;
+    const details=event.details||{};
+    const item={
+      type:String(event.type||"unknown"),
+      errorType:String(details.errorType||details.name||""),
+      errorCode:String(details.errorCode||details.code||""),
+      errorMessage:String(details.errorMessage||""),
+      source:String(details.source||""),
+      line:Number(details.line)||0,
+      column:Number(details.column)||0
+    };
+    const key=JSON.stringify(item);
+    const existing=groups.get(key);
+    if(existing)existing.count++;
+    else groups.set(key,{...item,count:1});
+  }
+  return {total,groups:[...groups.values()].sort((a,b)=>b.count-a.count)};
+}
 export function summarizeHealthReports(reports = {}) {
   const entries=Object.entries(reports);
   const failures=entries.filter(([,report])=>report.status==="bad");
@@ -79,7 +105,9 @@ export function buildHealthExport({reports={},performance=[],performanceRecords=
     application:"Dante Remises",capturedAt:new Date().toISOString(),
     scope:"Diagnóstico técnico de esta sesión. Incluye todos los registros técnicos disponibles en memoria; no incluye coordenadas, mensajes, documentos ni credenciales.",
     summary:summarizeHealthReports(reports),sections:reports,
-    performance,performanceRecords,gpsQuality,geocodingCache,runtimeInfo,checks,diagnosticsSession,
+    performance,performanceRecords,gpsQuality,geocodingCache,runtimeInfo,checks,
+    checksStatus:checks.length?"completed":"not_run",checksCapturedAt:checks.length?latestLocalChecksAt:null,
+    diagnosticErrors:summarizeDiagnosticErrors(diagnostics),diagnosticsSession,
     recentDiagnosticEvents:diagnostics
   },null,2);
 }
