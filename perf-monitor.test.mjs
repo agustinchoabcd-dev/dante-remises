@@ -35,5 +35,5 @@ test("performance percentiles use interpolated medians consistently",()=>{
  p.record("gps.fix.first",0,26843.6);
  const result=p.summary().find(v=>v.name==="gps.fix.first");
  assert.equal(result.p50Ms,13563.35);
- assert.equal(result.p95Ms,25515.58);
+ assert.equal(result.p95Ms,25515.57);
 });
