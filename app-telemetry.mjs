@@ -26,9 +26,9 @@ function serviceForUrl(value, base) {
   }
 }
 
-function safeErrorMetadata(error) {
+function safeErrorMetadata(error, extraMessages = []) {
   if (!(error instanceof Error)) return {};
-  const message=String(error.message||"")
+  const message=[error.message||"",...extraMessages.filter(value=>typeof value==="string")].filter(Boolean).join(" ").slice(0,500)
     .replace(/https?:\/\/[^\s"'<>]+/gi,"URL")
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,"EMAIL")
     .replace(/\b(?:\+?\d[\d(). -]{7,}\d)\b/g,"NUMBER")
@@ -73,6 +73,29 @@ export function installAppTelemetry({ runtime = globalThis, monitor } = {}) {
   }, true);
   listen(runtime, "online", () => monitor.mark("network.online", { networkOnline: true }));
   listen(runtime, "offline", () => monitor.mark("network.offline", { networkOnline: false }));
+  const mapErrorSeen = new Map();
+  listen(runtime, "dante-map-error", event => {
+    const detail=event?.detail||{};
+    const error=new Error(String(detail.errorMessage||"Mapbox reportó un error sin mensaje."));
+    error.name=String(detail.errorName||"Error");
+    if(detail.errorCode)error.code=String(detail.errorCode);
+    const metadata=safeErrorMetadata(error,[detail.errorMessage]);
+    const signature=JSON.stringify([metadata.errorType,metadata.errorCode,metadata.errorMessage,detail.statusCode,detail.sourceId]);
+    const now=Date.now();
+    const previous=mapErrorSeen.get(signature);
+    if(previous&&now-previous<3000)return;
+    mapErrorSeen.set(signature,now);
+    monitor.mark("map.error",{
+      component:"mapbox",
+      ...(metadata.errorType?{errorType:metadata.errorType}:{}),
+      ...(metadata.errorCode?{errorCode:metadata.errorCode}:{}),
+      ...(metadata.errorMessage?{errorMessage:metadata.errorMessage}:{}),
+      ...(Number(detail.statusCode)>0?{statusCode:Number(detail.statusCode)}:{}),
+      ...(detail.sourceId?{sourceId:String(detail.sourceId).slice(0,64)}:{}),
+      ...(detail.eventType?{eventType:String(detail.eventType).slice(0,40)}:{})
+    });
+  });
+
   listen(runtime, "pageshow", () => monitor.mark("app.lifecycle", { phase: "pageshow" }));
   listen(runtime, "pagehide", () => monitor.mark("app.lifecycle", { phase: "pagehide" }));
 
@@ -112,7 +135,7 @@ export function installAppTelemetry({ runtime = globalThis, monitor } = {}) {
     runtime.console[level] = (...args) => {
       original(...args);
       const error = args.find(value => value instanceof Error);
-      const metadata=safeErrorMetadata(error);
+      const metadata=safeErrorMetadata(error,args);
       monitor.mark(`console.${level}`, {
         errorType: metadata.errorType || (level === "error" ? "LoggedError" : level === "warn" ? "LoggedWarning" : ""),
         ...(metadata.errorCode?{errorCode:metadata.errorCode}:{}),
