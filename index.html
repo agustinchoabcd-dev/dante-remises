@@ -851,7 +851,7 @@ function renderAdminOperationalHealth(){
   const perfRecords=perf.records.slice(-80);
   const firebaseEvents=events.filter(event=>event.type.startsWith('firebase.'));
   const networkEvents=events.filter(event=>event.type.startsWith('network.'));
-  const gpsRecords=perfRecords.filter(record=>/^gps\\./.test(record.name||""));
+  const gpsRecords=perfRecords.filter(record=>/^gps\./.test(record.name||""));
   const latestErrors=errors.slice(-30).reverse();
   const carRows=initial.map(item=>{
    const car=cars[item.id]||{};
