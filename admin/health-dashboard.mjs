@@ -98,7 +98,7 @@ export function summarizeHealthReports(reports = {}) {
   const warnings=entries.filter(([id,report])=>report.status==="warn"&&!(id==="fleet-gps"&&/inactivo en este dispositivo/i.test(report.summary||"")));
   const pending=Number(reports.firebase?.data?.diagnosticsSync?.pendingEvents)||0;
   const status=failures.length?"bad":warnings.length||pending>0?"warn":"good";
-  return {status,label:STATUS_LABELS[status],failures:failures.length,warnings:warnings.length,pendingEvents:pending,sections:entries.length};
+  return {status,label:STATUS_LABELS[status],failures:failures.length,warnings:warnings.length,pendingEvents:pending,sections:entries.length,countScope:"sections"};
 }
 export function buildHealthExport({reports={},performance=[],performanceRecords=[],gpsQuality={},checks=latestLocalChecks,diagnostics=[],diagnosticsCapacity=500,diagnosticsSession={},geocodingCache=null,runtimeInfo={}}={}) {
   return JSON.stringify({
@@ -134,7 +134,7 @@ export function enhanceAdminHealth(content) {
   const copy=element(doc,"div","admin-health-hero-copy");
   copy.append(element(doc,"span","admin-health-kicker","CENTRO DE DIAGNÓSTICO"));
   copy.append(element(doc,"h3","",summary.status==="bad"?"El sistema necesita atención":summary.status==="warn"?"Hay aspectos para revisar":"Estado operativo correcto"));
-  copy.append(element(doc,"p","",summary.failures+" errores · "+summary.warnings+" advertencias · "+summary.pendingEvents+" eventos pendientes"));
+  copy.append(element(doc,"p","",summary.failures+" apartados en estado de error · "+summary.warnings+" apartados para revisar · "+summary.pendingEvents+" eventos pendientes"));
   const state=element(doc,"span","admin-health-overall-status",summary.label);
   state.dataset.state=summary.status;
   hero.append(copy,state);
