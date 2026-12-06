@@ -105,3 +105,26 @@ test("captures useful redacted console error context without leaking private val
  assert.doesNotMatch(JSON.stringify(event),/secret-token|example\.com|555-123/);
  stop();
 });
+
+test("captures safe Mapbox diagnostic text from console arguments",()=>{
+ const runtime=fakeRuntime();const events=[];
+ const stop=installAppTelemetry({runtime,monitor:{mark:(type,details)=>events.push({type,details})}});
+ runtime.console.error("Mapbox tile request failed",new Error("Request failed for https://api.mapbox.com/tiles?access_token=secret-token"));
+ const event=events[0];
+ assert.equal(event.type,"console.error");
+ assert.match(event.details.errorMessage,/Mapbox tile request failed/);
+ assert.match(event.details.errorMessage,/URL/);
+ assert.doesNotMatch(JSON.stringify(event),/secret-token/);
+ stop();
+});
+test("captures structured Mapbox runtime errors with redacted details",()=>{
+ const runtime=fakeRuntime();const events=[];
+ const stop=installAppTelemetry({runtime,monitor:{mark:(type,details)=>events.push({type,details})}});
+ runtime.listeners["dante-map-error"]?.({detail:{errorName:"Error",errorMessage:"Failed to load map style",statusCode:403,sourceId:"composite",eventType:"error"}});
+ assert.equal(events[0].type,"map.error");
+ assert.equal(events[0].details.component,"mapbox");
+ assert.equal(events[0].details.statusCode,403);
+ assert.equal(events[0].details.sourceId,"composite");
+ assert.match(events[0].details.errorMessage,/Failed to load map style/);
+ stop();
+});
