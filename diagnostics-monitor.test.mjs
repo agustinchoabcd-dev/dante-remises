@@ -271,3 +271,13 @@ test("diagnostics upload caps request batches by byte size and does not use keep
   assert.equal(monitor.lastAttempt.requestBytes, sent.at(-1).bytes);
   assert.equal(monitor.lastAttempt.batchEventCount, sent.at(-1).body.events.length);
 });
+
+test("diagnostics preserve sanitized error code and message fields",()=>{
+ const runtime=fakeRuntime();
+ const monitor=createDiagnosticsMonitor({runtime,now:()=>1_800_000_000_000});
+ monitor.mark("console.error",{errorType:"Error",errorCode:"firebase/database/permission-denied",errorMessage:"Permission denied URL EMAIL NUMBER"});
+ const event=monitor.snapshot()[0];
+ assert.equal(event.details.errorCode,"firebase/database/permission-denied");
+ assert.equal(event.details.errorMessage,"Permission denied URL EMAIL NUMBER");
+ assert.doesNotMatch(JSON.stringify(event),/secret|token|@/i);
+});
