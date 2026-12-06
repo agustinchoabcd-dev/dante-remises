@@ -28,3 +28,12 @@ test("bounds in-memory history and filters non-numeric details",()=>{
  assert.equal(p.records[0].name,"test.one");
  assert.deepEqual(p.records[0].details,{failed:0});
 });
+
+test("performance percentiles use interpolated medians consistently",()=>{
+ const p=createPerformanceMonitor({exposeGlobal:false,observeLongTasks:false});
+ p.record("gps.fix.first",0,283.1);
+ p.record("gps.fix.first",0,26843.6);
+ const result=p.summary().find(v=>v.name==="gps.fix.first");
+ assert.equal(result.p50Ms,13563.35);
+ assert.equal(result.p95Ms,25565.08);
+});
