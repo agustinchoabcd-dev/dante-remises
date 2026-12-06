@@ -158,7 +158,7 @@ export function enhanceAdminHealth(content) {
   const metricsData=[
     ["Apartados",summary.sections,"neutral"],
     ["Eventos pendientes",summary.pendingEvents,metricState("pending",summary.pendingEvents)],
-    ["Errores retenidos",recentErrors,metricState("errors",recentErrors)],
+    ["Eventos de error/red retenidos",recentErrors,metricState("errors",recentErrors)],
     ["GPS aceptados",gps.acceptedFixes,metricState("count",gps.acceptedFixes)],
     ["GPS descartados",gps.rejectedFixes,metricState("rejected",gps.rejectedFixes)],
     ["Precisión GPS p95",gps.accuracyP95Meters===null?"Sin muestras":"±"+gps.accuracyP95Meters+" m",metricState("accuracy",gps.accuracyP95Meters)],
