@@ -18,13 +18,13 @@ const ALLOWED_TYPES = new Set([
   "js.error", "js.unhandled_rejection",
   "ui.click", "ui.change", "ui.submit", "ui.view", "ui.render", "ui.action",
   "network.fetch.start", "network.fetch.end", "network.fetch.error", "network.online", "network.offline",
-  "performance.longtask", "console.log", "console.info", "console.debug", "console.error", "console.warn", "app.lifecycle", "firebase.operation"
+  "performance.longtask", "map.error", "console.log", "console.info", "console.debug", "console.error", "console.warn", "app.lifecycle", "firebase.operation"
 ]);
 const ALLOWED_DETAILS = new Set([
   "phase", "code", "name", "children", "carId", "status", "online",
   "connected", "role", "elapsedMs", "count", "authenticated",
   "summary", "networkOnline", "ready", "durationMs", "line", "column", "source", "bytes", "kind", "profilePresent", "vehiclePresent",
-  "seq", "target", "tag", "view", "action", "service", "method", "statusCode", "ok", "errorType", "component", "event", "state", "result",
+  "seq", "target", "tag", "view", "action", "service", "method", "statusCode", "ok", "errorType", "component", "sourceId", "eventType", "event", "state", "result",
   "status", "accepted", "registered", "provider", "originAvailable", "destinationAvailable", "errorCode", "errorMessage"
 ]);
 
