@@ -851,7 +851,7 @@ function renderAdminOperationalHealth(){
   const perfRecords=perf.records.slice(-80);
   const firebaseEvents=events.filter(event=>event.type.startsWith('firebase.'));
   const networkEvents=events.filter(event=>event.type.startsWith('network.'));
-  const gpsEvents=events.filter(event=>/gps|location/i.test(event.type));
+  const gpsRecords=perfRecords.filter(record=>/^gps\\./.test(record.name||""));
   const latestErrors=errors.slice(-30).reverse();
   const carRows=initial.map(item=>{
    const car=cars[item.id]||{};
@@ -887,7 +887,8 @@ function renderAdminOperationalHealth(){
     fleet:carRows,
     driver144:{status:car144?statusText(car144):'Sin datos',online:car144?.online===true,activeTrip:tripStatus},
     gps:{watchActive:driverWatchId!==null,wantsOnline:driverWantsOnline,status:gpsStatus,accuracyMeters:latestDriverLocation?.accuracy??null,ageSeconds:gpsAgeSeconds,updatedAt:latestDriverLocation?.updatedAt??null},
-    recentGpsEvents:gpsEvents.slice(-40).map(event=>({at:event.at,type:event.type,details:event.details}))
+    recentGpsEvents:gpsRecords.slice(-40).map(record=>({atMs:Number(record.atMs)||0,type:record.name,kind:record.type,...(Number.isFinite(record.durationMs)?{durationMs:record.durationMs}:{}),details:record.details||{}})),
+    recentGpsEventsTimeBase:"performance.now() relativo al inicio de esta sesión"
    }),
    panel('notifications','Alertas y notificaciones',pushTone,pushStatus,{
     latestStatus:pushStatus,
@@ -899,9 +900,10 @@ function renderAdminOperationalHealth(){
     eventWindow:{retainedEvents:events.length,capacity:diagnostics.maxEvents,firstSequence:events[0]?.seq??null,lastSequence:events.at(-1)?.seq??null},
     latestError:lastError,
     recentErrors:latestErrors.map(event=>({at:event.at,type:event.type,details:event.details})),
+    recentErrorSamples:latestErrors.length,recentErrorSampleLimit:30,
     diagnosticQueue:{pending:diagnostics.pendingCount,status:diagnostics.syncStatus,lastError:diagnostics.syncError||''}
    }),
-   panel('performance','Rendimiento',perfTone,perfSummary.length+' operaciones medidas · '+(perfSummary[0]?'p95 más alto '+Math.round(perfSummary[0].p95Ms)+' ms':'sin mediciones'),{
+   panel('performance','Rendimiento',perfTone,perfSummary.length+' tipos de medición · '+(perfSummary[0]?'p95 más alto '+Math.round(perfSummary[0].p95Ms)+' ms':'sin mediciones'),{
     summary:perfSummary.slice(0,30),
     recentMeasurements:perfRecords
    })
