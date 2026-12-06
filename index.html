@@ -895,8 +895,7 @@ function renderAdminOperationalHealth(){
     recentPushEvents:pushEvents.slice(-40).map(event=>({at:event.at,type:event.type,details:event.details}))
    }),
    panel('errors','Errores y logs',errorTone,errors.length+' eventos de error/advertencia retenidos (máx. 500) · '+lastError,{
-    retainedErrorEvents:errors.length,
-    totalErrorEvents:errors.length,
+    retainedErrorAndWarningEvents:errors.length,
     eventWindow:{retainedEvents:events.length,capacity:diagnostics.maxEvents,firstSequence:events[0]?.seq??null,lastSequence:events.at(-1)?.seq??null},
     latestError:lastError,
     recentErrors:latestErrors.map(event=>({at:event.at,type:event.type,details:event.details})),
