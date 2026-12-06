@@ -132,6 +132,7 @@ export function enhanceAdminHealth(content) {
     ["GPS aceptados",gps.acceptedFixes,metricState("count",gps.acceptedFixes)],
     ["GPS descartados",gps.rejectedFixes,metricState("rejected",gps.rejectedFixes)],
     ["Precisión GPS p95",gps.accuracyP95Meters===null?"Sin muestras":"±"+gps.accuracyP95Meters+" m",metricState("accuracy",gps.accuracyP95Meters)],
+    ["Última prueba GPS",gps.latestManualDiagnostic?(gps.latestManualDiagnostic.accuracyMeters===null?"Sin posición":"±"+gps.latestManualDiagnostic.accuracyMeters+" m · "+gps.latestManualDiagnostic.quality):"No ejecutada",gps.latestManualDiagnostic?.status||"neutral"],
     ["Primera señal p50",gps.firstFixP50Ms===null?"Sin muestras":(gps.firstFixP50Ms/1000).toFixed(1)+" s",metricState("firstFix",gps.firstFixP50Ms)],
     ["Carga del mapa p95",mapLoad?Math.round(mapLoad.p95Ms)+" ms":"Sin muestras",metricState("mapLoad",mapLoad?.p95Ms??null)],
     ["Caché de direcciones",geocodingCache?String(geocodingCache.hits)+" aciertos":"Sin uso",metricState("cache",geocodingCache?.hits??null)]
