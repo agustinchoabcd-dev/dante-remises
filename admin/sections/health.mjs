@@ -1,4 +1,4 @@
-import { enhanceAdminHealth, renderChecks, runLocalChecks, summarizeGpsMeasurements, setLatestLocalChecks, getLatestLocalChecks, summarizeHealthReports, summarizeDiagnosticErrors, getLatestLocalChecksCapturedAt } from "../health-dashboard.mjs";
+import { enhanceAdminHealth, renderChecks, runLocalChecks, summarizeGpsMeasurements, setLatestLocalChecks, getLatestLocalChecks, summarizeHealthReports, refreshDiagnosticReportData, getLatestLocalChecksCapturedAt } from "../health-dashboard.mjs";
 import { performanceMonitor } from "../../perf-monitor.mjs";
 import { diagnostics } from "../../diagnostics-monitor.mjs";
 import { uploadReportToDropbox, completeDropboxAuthorization } from "../dropbox-report-upload.mjs";
@@ -18,16 +18,11 @@ function refreshReportSnapshot(content) {
     report.checks=getLatestLocalChecks();
     report.checksStatus=report.checks.length?"completed":"not_run";
     report.checksCapturedAt=getLatestLocalChecksCapturedAt();
-    report.diagnosticErrors=summarizeDiagnosticErrors(report.recentDiagnosticEvents);
-    report.diagnosticWindow={retainedEvents:report.recentDiagnosticEvents.length,capacity:diagnostics.maxEvents,firstSequence:report.recentDiagnosticEvents[0]?.seq??null,lastSequence:report.recentDiagnosticEvents.at(-1)?.seq??null};
-    report.recentDiagnosticEvents=diagnostics.snapshot();
+    refreshDiagnosticReportData(report,{
+      events:diagnostics.snapshot(),capacity:diagnostics.maxEvents,pendingCount:diagnostics.pendingCount,
+      syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt
+    });
     report.diagnosticsSession={sessionId:diagnostics.sessionId,startedAt:diagnostics.startedAt,pendingCount:diagnostics.pendingCount,syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt};
-    if(report.sections?.firebase?.data?.diagnosticsSync) {
-      Object.assign(report.sections.firebase.data.diagnosticsSync,{
-        status:diagnostics.syncStatus,pendingEvents:diagnostics.pendingCount,lastUploadAt:diagnostics.lastUploadAt,
-        lastError:diagnostics.syncError,lastAttempt:diagnostics.lastAttempt
-      });
-    }
     if(report.sections)report.summary=summarizeHealthReports(report.sections);
     field.value=JSON.stringify(report,null,2);
     return field.value;
@@ -193,12 +188,13 @@ export function mount({ renderAdminOperationalHealth, root }) {
           report.checks = getLatestLocalChecks();
           report.checksStatus = report.checks.length?"completed":"not_run";
           report.checksCapturedAt = getLatestLocalChecksCapturedAt();
-          report.diagnosticErrors = summarizeDiagnosticErrors(report.recentDiagnosticEvents);
-          report.diagnosticWindow = {retainedEvents:report.recentDiagnosticEvents.length,capacity:diagnostics.maxEvents,firstSequence:report.recentDiagnosticEvents[0]?.seq??null,lastSequence:report.recentDiagnosticEvents.at(-1)?.seq??null};
+          refreshDiagnosticReportData(report,{
+            events:diagnostics.snapshot(),capacity:diagnostics.maxEvents,pendingCount:diagnostics.pendingCount,
+            syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt
+          });
           report.performance = performanceMonitor.summary();
           report.performanceRecords = performanceMonitor.records;
           report.gpsQuality = summarizeGpsMeasurements(performanceMonitor.records,report.sections?.["fleet-gps"]?.data?.gps);
-          report.recentDiagnosticEvents = diagnostics.snapshot();
           report.summary = summarizeHealthReports(report.sections||{});
           report.diagnosticsSession = {sessionId:diagnostics.sessionId,startedAt:diagnostics.startedAt,pendingCount:diagnostics.pendingCount,syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt};
           if (reportField) reportField.value = JSON.stringify(report, null, 2);
