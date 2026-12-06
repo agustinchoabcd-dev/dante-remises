@@ -1,4 +1,4 @@
-import { enhanceAdminHealth, renderChecks, runLocalChecks, summarizeGpsMeasurements, setLatestLocalChecks, getLatestLocalChecks, summarizeHealthReports } from "../health-dashboard.mjs";
+import { enhanceAdminHealth, renderChecks, runLocalChecks, summarizeGpsMeasurements, setLatestLocalChecks, getLatestLocalChecks, summarizeHealthReports, summarizeDiagnosticErrors, getLatestLocalChecksCapturedAt } from "../health-dashboard.mjs";
 import { performanceMonitor } from "../../perf-monitor.mjs";
 import { diagnostics } from "../../diagnostics-monitor.mjs";
 import { uploadReportToDropbox, completeDropboxAuthorization } from "../dropbox-report-upload.mjs";
@@ -16,6 +16,9 @@ function refreshReportSnapshot(content) {
     report.performanceRecords=performanceMonitor.records;
     report.gpsQuality=summarizeGpsMeasurements(performanceMonitor.records,report.sections?.["fleet-gps"]?.data?.gps);
     report.checks=getLatestLocalChecks();
+    report.checksStatus=report.checks.length?"completed":"not_run";
+    report.checksCapturedAt=getLatestLocalChecksCapturedAt();
+    report.diagnosticErrors=summarizeDiagnosticErrors(report.recentDiagnosticEvents);
     report.recentDiagnosticEvents=diagnostics.snapshot();
     report.diagnosticsSession={sessionId:diagnostics.sessionId,startedAt:diagnostics.startedAt,pendingCount:diagnostics.pendingCount,syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt};
     if(report.sections?.firebase?.data?.diagnosticsSync) {
@@ -187,6 +190,9 @@ export function mount({ renderAdminOperationalHealth, root }) {
         try {
           const report = JSON.parse(reportField?.value || "{}");
           report.checks = getLatestLocalChecks();
+          report.checksStatus = report.checks.length?"completed":"not_run";
+          report.checksCapturedAt = getLatestLocalChecksCapturedAt();
+          report.diagnosticErrors = summarizeDiagnosticErrors(report.recentDiagnosticEvents);
           report.performance = performanceMonitor.summary();
           report.performanceRecords = performanceMonitor.records;
           report.gpsQuality = summarizeGpsMeasurements(performanceMonitor.records,report.sections?.["fleet-gps"]?.data?.gps);
