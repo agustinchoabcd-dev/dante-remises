@@ -232,7 +232,7 @@ test("driver GPS uses a bounded high-accuracy watch with native fallback and pre
   assert.match(precisePermission,/return requested\.location === "granted"/);
   assert.doesNotMatch(precisePermission,/coarseLocation/);
   assert.match(html,/requestPreciseLocationPermission\(\)/);
-  assert.match(html,/maximumAge:5000,timeout:20000,interval:2500,minimumUpdateInterval:1500,enableLocationFallback:true/);
+  assert.match(html,/maximumAge:0,timeout:30000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:true/);
   assert.match(html,/activeNavigation\?2000:4000/);
 });
 
