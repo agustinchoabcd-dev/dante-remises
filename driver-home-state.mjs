@@ -96,7 +96,7 @@ function driverLocationDistanceMeters(a, b) {
 export function validateDriverLocationFix(position, {
   previous = null,
   now = Date.now(),
-  maxAccuracyMeters = 100,
+  maxAccuracyMeters = 25,
   maxAgeMs = 30_000,
   maxSpeedMetersPerSecond = 70
 } = {}) {
