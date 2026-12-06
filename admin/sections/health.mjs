@@ -1,10 +1,34 @@
-import { enhanceAdminHealth, renderChecks, runLocalChecks, summarizeGpsMeasurements } from "../health-dashboard.mjs";
+import { enhanceAdminHealth, renderChecks, runLocalChecks, summarizeGpsMeasurements, setLatestLocalChecks, getLatestLocalChecks, summarizeHealthReports } from "../health-dashboard.mjs";
 import { performanceMonitor } from "../../perf-monitor.mjs";
 import { diagnostics } from "../../diagnostics-monitor.mjs";
 import { uploadReportToDropbox, completeDropboxAuthorization } from "../dropbox-report-upload.mjs";
 import { openExternalBrowser, closeExternalBrowser, addAppUrlOpenListener, getDropboxRefreshToken, setDropboxRefreshToken, removeDropboxRefreshToken, isNativePlatform } from "../../native-bridge.js";
 
 function reportText(content) { return content?.querySelector("[data-health-full-report]")?.value || ""; }
+
+function refreshReportSnapshot(content) {
+  const field=content?.querySelector("[data-health-full-report]");
+  if(!field?.value)return "";
+  try {
+    const report=JSON.parse(field.value);
+    report.capturedAt=new Date().toISOString();
+    report.performance=performanceMonitor.summary();
+    report.performanceRecords=performanceMonitor.records;
+    report.gpsQuality=summarizeGpsMeasurements(performanceMonitor.records,report.sections?.["fleet-gps"]?.data?.gps);
+    report.checks=getLatestLocalChecks();
+    report.recentDiagnosticEvents=diagnostics.snapshot();
+    report.diagnosticsSession={sessionId:diagnostics.sessionId,startedAt:diagnostics.startedAt,pendingCount:diagnostics.pendingCount,syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt};
+    if(report.sections?.firebase?.data?.diagnosticsSync) {
+      Object.assign(report.sections.firebase.data.diagnosticsSync,{
+        status:diagnostics.syncStatus,pendingEvents:diagnostics.pendingCount,lastUploadAt:diagnostics.lastUploadAt,
+        lastError:diagnostics.syncError,lastAttempt:diagnostics.lastAttempt
+      });
+    }
+    if(report.sections)report.summary=summarizeHealthReports(report.sections);
+    field.value=JSON.stringify(report,null,2);
+    return field.value;
+  } catch { return field.value; }
+}
 
 export function mount({ renderAdminOperationalHealth, root }) {
   const button = root.querySelector("#adminHealthRefreshButton");
@@ -66,7 +90,7 @@ export function mount({ renderAdminOperationalHealth, root }) {
     const action = actionButton.dataset.healthAction;
     const feedback = content?.querySelector("[data-health-feedback]");
     if (action === "dropbox-upload") {
-      const report = reportText(content);
+      const report = refreshReportSnapshot(content);
       if (!report) {
         if (feedback) feedback.textContent = "No hay un informe disponible para subir.";
         return;
@@ -92,7 +116,7 @@ export function mount({ renderAdminOperationalHealth, root }) {
       return;
     }
     if (action === "copy-all") {
-      const report = reportText(content);
+      const report = refreshReportSnapshot(content);
       if (!report) return;
       try {
         const clipboard = root.ownerDocument.defaultView?.navigator?.clipboard;
@@ -113,7 +137,7 @@ export function mount({ renderAdminOperationalHealth, root }) {
       const win = root.ownerDocument.defaultView;
       try {
         if (!win?.Blob || !win.URL?.createObjectURL) throw new Error("Descarga no disponible en este entorno.");
-        const blob = new win.Blob([reportText(content)], { type: "application/json;charset=utf-8" });
+        const blob = new win.Blob([refreshReportSnapshot(content)], { type: "application/json;charset=utf-8" });
         const url = win.URL.createObjectURL(blob);
         const link = root.ownerDocument.createElement("a");
         link.href = url;
@@ -157,15 +181,17 @@ export function mount({ renderAdminOperationalHealth, root }) {
       if (feedback) feedback.textContent = "Ejecutando comprobaciones locales…";
       try {
         const checks = await runLocalChecks(root.ownerDocument, content);
+        setLatestLocalChecks(checks);
         renderChecks(content, checks);
         const reportField = content?.querySelector("[data-health-full-report]");
         try {
           const report = JSON.parse(reportField?.value || "{}");
-          report.checks = checks;
+          report.checks = getLatestLocalChecks();
           report.performance = performanceMonitor.summary();
           report.performanceRecords = performanceMonitor.records;
-          report.gpsQuality = summarizeGpsMeasurements(performanceMonitor.records);
+          report.gpsQuality = summarizeGpsMeasurements(performanceMonitor.records,report.sections?.["fleet-gps"]?.data?.gps);
           report.recentDiagnosticEvents = diagnostics.snapshot();
+          report.summary = summarizeHealthReports(report.sections||{});
           report.diagnosticsSession = {sessionId:diagnostics.sessionId,startedAt:diagnostics.startedAt,pendingCount:diagnostics.pendingCount,syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt};
           if (reportField) reportField.value = JSON.stringify(report, null, 2);
         } catch {}
