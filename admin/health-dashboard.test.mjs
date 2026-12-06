@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summarizeGpsMeasurements, summarizeHealthReports, buildHealthExport, setLatestLocalChecks, getLatestLocalChecks } from "./health-dashboard.mjs";
+import { summarizeGpsMeasurements, summarizeHealthReports, summarizeDiagnosticErrors, buildHealthExport, setLatestLocalChecks, getLatestLocalChecks } from "./health-dashboard.mjs";
 
 test("health summary ignores intentional local GPS inactivity but preserves actual errors",()=>{
   const reports={
@@ -71,5 +71,27 @@ test("latest local checks survive report regeneration in the same app session",(
   assert.deepEqual(getLatestLocalChecks(),checks);
   const report=JSON.parse(buildHealthExport({reports:{},checks:getLatestLocalChecks()}));
   assert.deepEqual(report.checks,checks);
+  setLatestLocalChecks([]);
+});
+
+test("diagnostic error summaries group repeated causes without losing counts",()=>{
+  const events=[
+    {type:"console.error",details:{errorType:"Error",errorCode:"PERMISSION_DENIED",errorMessage:"Permission denied",source:"firebase.mjs",line:42}},
+    {type:"console.error",details:{errorType:"Error",errorCode:"PERMISSION_DENIED",errorMessage:"Permission denied",source:"firebase.mjs",line:42}},
+    {type:"js.unhandled_rejection",details:{name:"TypeError",source:"driver.mjs",line:9}}
+  ];
+  const summary=summarizeDiagnosticErrors(events);
+  assert.equal(summary.total,3);
+  assert.equal(summary.groups.length,2);
+  assert.equal(summary.groups[0].count,2);
+  assert.equal(summary.groups[0].errorCode,"PERMISSION_DENIED");
+});
+test("report explicitly distinguishes checks not run from checks completed",()=>{
+  const notRun=JSON.parse(buildHealthExport({}));
+  assert.equal(notRun.checksStatus,"not_run");
+  setLatestLocalChecks([{label:"Prueba GPS real",status:"good",detail:"±10 m"}]);
+  const done=JSON.parse(buildHealthExport({checks:getLatestLocalChecks()}));
+  assert.equal(done.checksStatus,"completed");
+  assert.ok(done.checksCapturedAt);
   setLatestLocalChecks([]);
 });
