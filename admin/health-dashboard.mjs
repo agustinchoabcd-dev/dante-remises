@@ -100,7 +100,7 @@ export function summarizeHealthReports(reports = {}) {
   const status=failures.length?"bad":warnings.length||pending>0?"warn":"good";
   return {status,label:STATUS_LABELS[status],failures:failures.length,warnings:warnings.length,pendingEvents:pending,sections:entries.length};
 }
-export function buildHealthExport({reports={},performance=[],performanceRecords=[],gpsQuality={},checks=latestLocalChecks,diagnostics=[],diagnosticsSession={},geocodingCache=null,runtimeInfo={}}={}) {
+export function buildHealthExport({reports={},performance=[],performanceRecords=[],gpsQuality={},checks=latestLocalChecks,diagnostics=[],diagnosticsCapacity=500,diagnosticsSession={},geocodingCache=null,runtimeInfo={}}={}) {
   return JSON.stringify({
     application:"Dante Remises",capturedAt:new Date().toISOString(),
     scope:"Diagnóstico técnico de esta sesión. Incluye todos los registros técnicos disponibles en memoria; no incluye coordenadas, mensajes, documentos ni credenciales.",
@@ -108,7 +108,7 @@ export function buildHealthExport({reports={},performance=[],performanceRecords=
     performance,performanceRecords,gpsQuality,geocodingCache,runtimeInfo,checks,
     checksStatus:checks.length?"completed":"not_run",checksCapturedAt:checks.length?latestLocalChecksAt:null,
     diagnosticErrors:summarizeDiagnosticErrors(diagnostics),
-    diagnosticWindow:{retainedEvents:diagnostics.length,capacity:500,firstSequence:diagnostics[0]?.seq??null,lastSequence:diagnostics.at(-1)?.seq??null},
+    diagnosticWindow:{retainedEvents:diagnostics.length,capacity:diagnosticsCapacity,firstSequence:diagnostics[0]?.seq??null,lastSequence:diagnostics.at(-1)?.seq??null},
     diagnosticsSession,
     recentDiagnosticEvents:diagnostics
   },null,2);
@@ -179,7 +179,7 @@ export function enhanceAdminHealth(content) {
   const runtimeInfo={appVersion:globalThis.window?.DANTE_BUILD_INFO?.htmlVersion||"0.6.1",build:globalThis.window?.DANTE_BUILD_INFO||null,userAgent:String(globalThis.window?.navigator?.userAgent||"").slice(0,180),platform:globalThis.window?.Capacitor?.getPlatform?.()||"unknown"};
   const diagnosticEvents=diagnostics.snapshot();
   const diagnosticsSession={sessionId:diagnostics.sessionId,startedAt:diagnostics.startedAt,pendingCount:diagnostics.pendingCount,syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt};
-  fullReport.value=buildHealthExport({reports,performance:perfSummary,performanceRecords:perf.records,gpsQuality:gps,checks:latestLocalChecks,geocodingCache,runtimeInfo,diagnostics:diagnosticEvents,diagnosticsSession});
+  fullReport.value=buildHealthExport({reports,performance:perfSummary,performanceRecords:perf.records,gpsQuality:gps,checks:latestLocalChecks,geocodingCache,runtimeInfo,diagnostics:diagnosticEvents,diagnosticsCapacity:diagnostics.maxEvents,diagnosticsSession});
   dashboard.append(fullReport);
   const timeline=element(doc,"section","admin-health-timeline");
   timeline.append(element(doc,"h4","","Eventos relevantes de esta sesión"));
