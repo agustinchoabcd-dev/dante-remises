@@ -351,6 +351,19 @@
         // Resize manually after that transition instead of resizing Mapbox mid-animation.
         trackResize: false
       });
+      this._mapErrorHandler = event => {
+        const error = event?.error;
+        const detail = {
+          errorName: String(error?.name || "Error").slice(0,64),
+          errorMessage: String(error?.message || "").slice(0,240),
+          errorCode: String(error?.code || "").slice(0,80),
+          statusCode: Number(event?.statusCode || error?.status) || 0,
+          sourceId: String(event?.sourceId || "").slice(0,64),
+          eventType: String(event?.type || "").slice(0,40)
+        };
+        try { window.dispatchEvent(new CustomEvent("dante-map-error", {detail})); } catch {}
+      };
+      this.map.on("error", this._mapErrorHandler);
       this._resizeTimer = 0;
       this._resizeHandler = () => {
         if (this._resizeTimer) clearTimeout(this._resizeTimer);
@@ -760,10 +773,15 @@
     try { supported = !!(window.mapboxgl && MAPBOX_TOKEN && mapboxgl.supported()); }
     catch (error) { console.warn('No se pudo comprobar WebGL2; se usará Leaflet:', error); }
     if (supported) {
-      try { return new MapboxAdapter(container, center, zoom); }
-      catch (error) { console.warn('Mapbox no pudo inicializarse; se usará el mapa alternativo:', error); }
+      try {
+        const adapter = new MapboxAdapter(container, center, zoom);
+        window.DANTE_MAP_ENGINE_LAST_USED = adapter.backend;
+        return adapter;
+      } catch (error) { console.warn('Mapbox no pudo inicializarse; se usará el mapa alternativo:', error); }
     }
-    return new LeafletAdapter(container, center, zoom, locationIqKey);
+    const adapter = new LeafletAdapter(container, center, zoom, locationIqKey);
+    window.DANTE_MAP_ENGINE_LAST_USED = adapter.backend;
+    return adapter;
   }
 
   async function getGeoapifyDrivingRoute(points, options = {}) {
