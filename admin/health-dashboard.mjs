@@ -107,7 +107,9 @@ export function buildHealthExport({reports={},performance=[],performanceRecords=
     summary:summarizeHealthReports(reports),sections:reports,
     performance,performanceRecords,gpsQuality,geocodingCache,runtimeInfo,checks,
     checksStatus:checks.length?"completed":"not_run",checksCapturedAt:checks.length?latestLocalChecksAt:null,
-    diagnosticErrors:summarizeDiagnosticErrors(diagnostics),diagnosticsSession,
+    diagnosticErrors:summarizeDiagnosticErrors(diagnostics),
+    diagnosticWindow:{retainedEvents:diagnostics.length,capacity:500,firstSequence:diagnostics[0]?.seq??null,lastSequence:diagnostics.at(-1)?.seq??null},
+    diagnosticsSession,
     recentDiagnosticEvents:diagnostics
   },null,2);
 }
@@ -156,7 +158,7 @@ export function enhanceAdminHealth(content) {
   const metricsData=[
     ["Apartados",summary.sections,"neutral"],
     ["Eventos pendientes",summary.pendingEvents,metricState("pending",summary.pendingEvents)],
-    ["Errores de esta sesión",recentErrors,metricState("errors",recentErrors)],
+    ["Errores retenidos",recentErrors,metricState("errors",recentErrors)],
     ["GPS aceptados",gps.acceptedFixes,metricState("count",gps.acceptedFixes)],
     ["GPS descartados",gps.rejectedFixes,metricState("rejected",gps.rejectedFixes)],
     ["Precisión GPS p95",gps.accuracyP95Meters===null?"Sin muestras":"±"+gps.accuracyP95Meters+" m",metricState("accuracy",gps.accuracyP95Meters)],
