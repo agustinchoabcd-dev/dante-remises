@@ -66,6 +66,20 @@ export function formatDriverCardDistance(meters) {
   return (value/1000).toFixed(1)+" km";
 }
 
+export function getDriverHomeRequestRoutePoints(trip, location = null) {
+  const stops = Array.isArray(trip?.stops) ? trip.stops : [];
+  return [...(location ? [location] : []), trip?.origin, ...stops, trip?.destination]
+    .map(point => ({ lat:Number(point?.lat), lon:Number(point?.lon) }));
+}
+export function getDriverHomeRequestRoutePlan(trip, location = null) {
+  const points = getDriverHomeRequestRoutePoints(trip, location);
+  return Object.freeze({
+    points,
+    hasDriverLeg:!!location,
+    legOffset:location ? 0 : 1,
+    expectedLegs:Math.max(0, points.length - 1)
+  });
+}
 export function getDriverRequestRouteDistances(route) {
   const legs = Array.isArray(route?.legs) ? route.legs : [];
   const legDistances = legs.map(leg => {
