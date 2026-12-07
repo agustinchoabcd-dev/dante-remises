@@ -66,6 +66,7 @@ test("failed manual GPS checks are retained instead of disappearing from the rep
   assert.equal(result.manualDiagnosticCount,1);
   assert.equal(result.latestManualDiagnostic.status,"bad");
   assert.equal(result.latestManualDiagnostic.failed,true);
+  assert.equal(result.latestManualDiagnostic.errorCode,3);
 });
 test("latest local checks survive report regeneration in the same app session",()=>{
   const checks=[{label:"Prueba GPS real",status:"bad",detail:"Precisión informada ±100 m (Baja)."}];
