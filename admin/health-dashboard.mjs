@@ -346,9 +346,14 @@ export async function runLocalChecks(doc,content) {
   } catch(error) {
     const elapsedMs=Math.max(0,performance.now()-gpsStarted);
     const rawCode=String(error?.code||"");
-    const normalizedCode=Number(rawCode.match(/(\d{4})$/)?.[1])||Number(rawCode)||0;
+    const nativeCodeMatch=rawCode.match(/^OS-PLUG-GLOC-(\d{4})$/);
+    const isNativePluginError=!!nativeCodeMatch;
+    const normalizedCode=nativeCodeMatch?Number(nativeCodeMatch[1]):Number(rawCode)||0;
     performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{failed:1,errorCode:normalizedCode,attemptCount:Number(error?.attemptCount)||0,sampleCount:Number(error?.sampleCount)||0});
-    const errorLabel=normalizedCode===3||Number(error?.code)===1?"permiso denegado":normalizedCode===7||normalizedCode===17?"servicio de ubicación desactivado":normalizedCode===10||Number(error?.code)===3?"tiempo de espera agotado":String(error?.name||"Error");
+    const permissionDenied=(isNativePluginError&&normalizedCode===3)||Number(error?.code)===1;
+    const servicesDisabled=isNativePluginError&&(normalizedCode===7||normalizedCode===17);
+    const timedOut=(isNativePluginError&&normalizedCode===10)||Number(error?.code)===3;
+    const errorLabel=permissionDenied?"permiso denegado":servicesDisabled?"servicio de ubicación desactivado":timedOut?"tiempo de espera agotado":String(error?.name||"Error");
     checks.push({label:"Prueba GPS real",status:"bad",detail:"No se obtuvo posición en "+Math.round(elapsedMs)+" ms · "+errorLabel+" · "+(Number(error?.attemptCount)||0)+" intentos · código "+(rawCode||"sin código")});
   }
   const mapReady=!!win.DanteMap;
