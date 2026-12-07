@@ -2223,7 +2223,7 @@ async function startDriverGps(){
    driverWatchId=null;
    clearWatch(watchId);
    const nativeErrorCode=String(error?.code||'');
-   const nativeCodeMatch=nativeErrorCode.match(/(\\d{4})$/);
+   const nativeCodeMatch=nativeErrorCode.match(/(\d{4})$/);
    const normalizedCode=nativeCodeMatch?Number(nativeCodeMatch[1]):Number(nativeErrorCode)||0;
    const message=String(error?.message||'');
    const permissionDenied=normalizedCode===3||error?.code===1||/permission|denied/i.test(message);
