@@ -324,7 +324,7 @@ export async function runLocalChecks(doc,content) {
         checks.push({label:"Prueba GPS real",status:"warn",detail:"El proveedor no informó una precisión válida."});
       }
       else {
-        performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{accuracyMeters:accuracy,ageMs,failed:acquisition.targetAccuracyReached?0:1,sampleCount:acquisition.sampleCount,attemptCount:acquisition.attemptCount,targetAccuracyReached:acquisition.targetAccuracyReached?1:0,lastErrorCode:Number(String(acquisition.lastError?.code||"").match(/(\\d{4})$/)?.[1])||0});
+        performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{accuracyMeters:accuracy,ageMs,failed:acquisition.targetAccuracyReached?0:1,sampleCount:acquisition.sampleCount,attemptCount:acquisition.attemptCount,targetAccuracyReached:acquisition.targetAccuracyReached?1:0,lastErrorCode:Number(String(acquisition.lastError?.code||"").match(/(\d{4})$/)?.[1])||0});
         const quality=accuracy<=25?"Alta":accuracy<=75?"Media":"Baja";
         const providerNote=acquisition.lastError?" · último error del proveedor "+(acquisition.lastError.code||acquisition.lastError.name||"")+(acquisition.lastError.message?": "+acquisition.lastError.message:""):"";
         checks.push({label:"Prueba GPS real",status:accuracy<=25?"good":accuracy<=75?"warn":"bad",detail:"Mejor precisión obtenida ±"+Math.round(accuracy)+" m ("+quality+") · "+acquisition.sampleCount+" muestras en "+acquisition.attemptCount+" intentos · "+(acquisition.targetAccuracyReached?"objetivo ≤25 m alcanzado":"no se alcanzó el objetivo ≤25 m")+" · "+Math.round(elapsedMs)+" ms · antigüedad "+Math.round(ageMs)+" ms"+providerNote+". Coordenadas no guardadas."});
@@ -333,7 +333,7 @@ export async function runLocalChecks(doc,content) {
   } catch(error) {
     const elapsedMs=Math.max(0,performance.now()-gpsStarted);
     const rawCode=String(error?.code||"");
-    const normalizedCode=Number(rawCode.match(/(\\d{4})$/)?.[1])||Number(rawCode)||0;
+    const normalizedCode=Number(rawCode.match(/(\d{4})$/)?.[1])||Number(rawCode)||0;
     performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{failed:1,errorCode:normalizedCode,attemptCount:Number(error?.attemptCount)||0,sampleCount:Number(error?.sampleCount)||0});
     const errorLabel=normalizedCode===3||Number(error?.code)===1?"permiso denegado":normalizedCode===7||normalizedCode===17?"servicio de ubicación desactivado":normalizedCode===10||Number(error?.code)===3?"tiempo de espera agotado":String(error?.name||"Error");
     checks.push({label:"Prueba GPS real",status:"bad",detail:"No se obtuvo posición en "+Math.round(elapsedMs)+" ms · "+errorLabel+" · código "+(Number(error?.code)||"sin código")});
