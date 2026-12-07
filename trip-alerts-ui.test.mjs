@@ -222,7 +222,7 @@ test("preview splits a complete route into ordered legs and replaces provider le
   assert.deepEqual(Array.from(normalized.legs[1].geometry.coordinates.at(-1)),[0.02,0.01]);
 });
 
-test("driver GPS uses a bounded high-accuracy watch without coarse provider fallback", () => {
+test("driver GPS uses a bounded high-accuracy watch with Android provider fallback", () => {
   assert.match(nativeBridge,/interval:\s*options\.interval\s*\?\?\s*2000/);
   assert.match(nativeBridge,/minimumUpdateInterval:\s*options\.minimumUpdateInterval\s*\?\?\s*1500/);
   assert.match(nativeBridge,/maximumAge:\s*options\.maximumAge\s*\?\?\s*5000/);
@@ -233,7 +233,7 @@ test("driver GPS uses a bounded high-accuracy watch without coarse provider fall
   assert.match(precisePermission,/return requested\.location === "granted"/);
   assert.doesNotMatch(precisePermission,/coarseLocation/);
   assert.match(html,/requestPreciseLocationPermission\(\)/);
-  assert.match(html,/maximumAge:0,timeout:60000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:false/);
+  assert.match(html,/maximumAge:0,timeout:60000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:true/);
   assert.match(nativeBridge,/enableLocationFallback: options\.enableLocationFallback \?\? true/);
   assert.match(html,/activeNavigation\?2000:4000/);
 });
