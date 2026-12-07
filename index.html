@@ -607,7 +607,7 @@ import { completeLogout } from "./session-logout.mjs";
 import { createMapRuntimeLoader } from "./map-runtime-loader.mjs";
 import { createChatRuntimeLoader } from "./chat-runtime-loader.mjs";
 import { createOperatorPresenceController } from "./operator-presence-runtime.mjs";
-import { getDriverHomeStatus, shouldRegisterDriverPresence, shouldExpandDriverCurtain, nextDriverHomeMessage, formatDriverTripPlace, formatDriverCardDistance, getDriverRequestRouteDistances, validateDriverLocationFix } from "./driver-home-state.mjs";
+import { getDriverHomeStatus, shouldRegisterDriverPresence, shouldExpandDriverCurtain, nextDriverHomeMessage, formatDriverTripPlace, formatDriverCardDistance, getDriverRequestRouteDistances, getDriverHomeRequestRoutePoints, getDriverHomeRequestRoutePlan, validateDriverLocationFix } from "./driver-home-state.mjs";
 import { loadPendingDriverTrips } from "./driver-inbox-state.mjs";
 import { getDriverNavigationTarget, getDriverNavigationProgress, shouldRerouteDriver } from "./driver-navigation-state.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-app.js";
@@ -1038,7 +1038,7 @@ let driverWantsOnline=false,driverHomeMap=null,driverHomeMapMarker=null,driverHo
 let driverHomeCurtainExpanded=false,driverHomeMessage="Estás conectado",driverHomeMessageTimer=null,driverHomeDrag=null;
 let driverHomeConnectBusy=false,driverHomeDisconnectBusy=false;
 let driverHomePendingTrips=[],driverHomeRequestMarkers=new Map(),driverInboxRenderVersion=0,driverHomeRequestDistanceCache=new Map(),driverHomeRequestDistancePending=new Map();
-let driverHomeMapUserMoved=false,driverHomeMapUserMoveUnsub=null,driverHomeFocusTripId=null,driverHomePendingRoute=null,driverHomePendingRouteTripId=null,driverHomePendingRouteLastAttemptAt=0,driverHomePendingRouteLastLocation=null,driverHomePendingRouteVersion=0,driverHomePendingRouteLoading=false,driverHomePendingRouteFailedAttempts=0,driverHomeNavigationLoading=false,driverHomeMarkerMode='dot',driverHomeLastHeading=null;
+let driverHomeMapUserMoved=false,driverHomeMapUserMoveUnsub=null,driverHomeFocusTripId=null,driverHomePendingRoute=null,driverHomePendingRouteTripId=null,driverHomePendingRouteLastAttemptAt=0,driverHomePendingRouteLastLocation=null,driverHomePendingRouteHasDriverLeg=false,driverHomePendingRouteVersion=0,driverHomePendingRouteLoading=false,driverHomePendingRouteFailedAttempts=0,driverHomeNavigationLoading=false,driverHomeMarkerMode='dot',driverHomeLastHeading=null;
 let driverHomeNavigation={tripId:null,stage:null,route:null,lastAttemptAt:0,lastRerouteAt:0,rerouteCount:0,failedAttempts:0,lastProgress:0,lastStepIndex:0,lastProgressAt:0};
 let driverHomeNavigationRequestVersion=0,driverHomeMapTransitionHandler=null;
 function isDriverCapableRole(){return ['driver','admin'].includes(currentRole?.role)}
@@ -1637,39 +1637,51 @@ function driverHomeNavigationFitPadding(){
  return {...values,bearing:heading!==null&&heading!==undefined&&Number.isFinite(Number(heading))?Number(heading):undefined};
 }
 async function ensureDriverHomePendingRoute(force=false){
- if(!driverHomeMap||activeTripId||!latestDriverLocation||Date.now()-Number(latestDriverLocation.updatedAt||0)>=45000||!driverHomePendingTrips.length)return false;
+ if(!driverHomeMap||activeTripId||!driverHomePendingTrips.length)return false;
  const trip=driverHomePendingTrips.find(item=>String(item.tripId)===String(driverHomeFocusTripId))||driverHomePendingTrips[0];
- const points=driverHomeRequestRoutePoints(trip,latestDriverLocation);
+ const gpsFresh=latestDriverLocation&&Date.now()-Number(latestDriverLocation.updatedAt||0)<45000&&Number(latestDriverLocation.accuracy)<=25;
+ const routeLocation=gpsFresh?latestDriverLocation:null;
+ const routePlan=getDriverHomeRequestRoutePlan(trip,routeLocation);
+ const points=routePlan.points;
  if(!driverHomeRequestRouteCoordinates(trip)||points.some(point=>!Number.isFinite(Number(point.lat))||!Number.isFinite(Number(point.lon))))return false;
  const now=Date.now(),same=driverHomePendingRouteTripId===String(trip.tripId);
- const moved=same&&driverHomePendingRouteLastLocation&&driverHomeDistanceMeters(driverHomePendingRouteLastLocation,latestDriverLocation)>25;
-  if(!force&&same&&driverHomePendingRouteLoading)return false;
-  if(!force&&same&&driverHomePendingRouteFailedAttempts>=3)return false;
-  if(!force&&same&&driverHomePendingRoute&&!moved&&now-driverHomePendingRouteLastAttemptAt<12000)return true;
-  if(force)driverHomePendingRouteFailedAttempts=0;
-  if(!force&&same&&now-driverHomePendingRouteLastAttemptAt<10000)return false;
-  const version=++driverHomePendingRouteVersion;
+ const routeModeChanged=same&&!!driverHomePendingRoute&&driverHomePendingRouteHasDriverLeg!==routePlan.hasDriverLeg;
+ const moved=!!(same&&routeLocation&&driverHomePendingRouteLastLocation&&driverHomeDistanceMeters(driverHomePendingRouteLastLocation,routeLocation)>25);
+ if(!force&&same&&driverHomePendingRouteLoading)return false;
+ if(!force&&same&&driverHomePendingRouteFailedAttempts>=3&&!routeModeChanged)return false;
+ if(!force&&same&&driverHomePendingRoute&&!routeModeChanged&&!moved&&now-driverHomePendingRouteLastAttemptAt<12000)return true;
+ if(force)driverHomePendingRouteFailedAttempts=0;
+ if(!force&&same&&!routeModeChanged&&now-driverHomePendingRouteLastAttemptAt<10000)return false;
+ const version=++driverHomePendingRouteVersion;
  driverHomePendingRouteTripId=String(trip.tripId);
  driverHomePendingRouteLastAttemptAt=now;
- driverHomePendingRouteLastLocation={lat:latestDriverLocation.lat,lon:latestDriverLocation.lon};
- // Keep the last valid preview visible while the next GPS-based route is calculated.
+ driverHomePendingRouteLastLocation=routeLocation?{lat:routeLocation.lat,lon:routeLocation.lon}:null;
  driverHomePendingRouteLoading=true;
  try{
-  const route=await getDriverHomeRequestRoute(trip,latestDriverLocation);
+  const route=await getDriverHomeRequestRoute(trip,routeLocation);
   if(version!==driverHomePendingRouteVersion||activeTripId||!driverHomeMap||!driverHomePendingTrips.some(item=>String(item.tripId)===String(trip.tripId)))return false;
-  const gpsStillFresh=latestDriverLocation&&Date.now()-Number(latestDriverLocation.updatedAt||0)<45000;
+  if(routeLocation){
+   const gpsStillFresh=latestDriverLocation&&Date.now()-Number(latestDriverLocation.updatedAt||0)<45000&&Number(latestDriverLocation.accuracy)<=25;
    if(!gpsStillFresh||driverHomeDistanceMeters(driverHomePendingRouteLastLocation,latestDriverLocation)>75){driverHomePendingRouteLoading=false;return false;}
+  }
   const previewLegs=route.legs||[];
-  if(previewLegs.length!==points.length-1||previewLegs.some(leg=>!leg?.geometry?.coordinates||leg.geometry.coordinates.length<2))throw new Error('La ruta previa no contiene todos los tramos; se evita mostrar un recorrido parcial o una animación incompleta.');
+  if(previewLegs.length!==routePlan.expectedLegs||previewLegs.some(leg=>!leg?.geometry?.coordinates||leg.geometry.coordinates.length<2))throw new Error('La ruta previa no contiene todos los tramos; se evita mostrar un recorrido parcial o una animación incompleta.');
   if(typeof driverHomeMap.addRoutePreview!=='function')throw new Error('El mapa activo no admite la animación de vista previa.');
   const routeDistances=getDriverRequestRouteDistances(route);
-  updateDriverHomeRequestDistanceLabels(trip.tripId,routeDistances.pickupMeters===null?'Distancia no disponible':formatDriverCardDistance(routeDistances.pickupMeters),routeDistances.destinationMeters===null?'Distancia no disponible':formatDriverCardDistance(routeDistances.destinationMeters));
-  // Commit the new route only after every leg has passed validation.
-   const hadPreview=same&&!!driverHomePendingRoute;
-   driverHomeMap.addRoutePreview('driver-home-pending-route',previewLegs,{durationMs:2600,pauseMs:240,weight:6,opacity:.94});
-   driverHomePendingRoute=route;driverHomePendingRouteLoading=false;driverHomePendingRouteFailedAttempts=0;
-   if(!hadPreview&&!driverHomeMapUserMoved)driverHomeMap.fitGeometry(route.geometry,driverHomeFitPadding(),points);
-   return true;
+  const pickupDistance=routePlan.hasDriverLeg
+   ?(routeDistances.pickupMeters===null?'Distancia no disponible':formatDriverCardDistance(routeDistances.pickupMeters))
+   :'Esperando GPS';
+  const destinationMeters=routePlan.hasDriverLeg?routeDistances.destinationMeters:routeDistances.totalRouteMeters;
+  const destinationDistance=Number.isFinite(destinationMeters)&&destinationMeters>=0?formatDriverCardDistance(destinationMeters):'Distancia no disponible';
+  updateDriverHomeRequestDistanceLabels(trip.tripId,pickupDistance,destinationDistance);
+  const hadPreview=same&&!!driverHomePendingRoute&&!routeModeChanged;
+  driverHomeMap.addRoutePreview('driver-home-pending-route',previewLegs,{durationMs:2600,pauseMs:240,weight:6,opacity:.94,legOffset:routePlan.legOffset});
+  driverHomePendingRoute=route;
+  driverHomePendingRouteHasDriverLeg=routePlan.hasDriverLeg;
+  driverHomePendingRouteLoading=false;driverHomePendingRouteFailedAttempts=0;
+  if(!hadPreview&&!driverHomeMapUserMoved)driverHomeMap.fitGeometry(route.geometry,driverHomeFitPadding(),points);
+  if(!routePlan.hasDriverLeg&&latestDriverLocation&&Date.now()-Number(latestDriverLocation.updatedAt||0)<45000)void ensureDriverHomePendingRoute(true);
+  return true;
  }catch(error){
   if(version!==driverHomePendingRouteVersion)return false;
   driverHomePendingRouteLoading=false;driverHomePendingRouteFailedAttempts++;
@@ -1697,7 +1709,7 @@ async function focusDriverHomeMap(){
   return true;
  }
  if(driverHomePendingRouteLoading){driverHomePendingRouteVersion++;driverHomePendingRouteLoading=false;}
- driverHomePendingRoute=null;
+ driverHomePendingRoute=null;driverHomePendingRouteHasDriverLeg=false;
  driverHomeMap.removeRoute('driver-home-pending-route');
  return await ensureDriverHomePendingRoute(true);
 }
@@ -1706,7 +1718,7 @@ async function showDriverTripOnHome(trip,id){
  if(!driverHomePendingTrips.some(item=>String(item.tripId)===String(id)))driverHomePendingTrips=[...driverHomePendingTrips,{...trip,tripId:id}];
  driverHomeFocusTripId=String(id);
  driverHomeMapUserMoved=false;
- driverHomePendingRoute=null;
+ driverHomePendingRoute=null;driverHomePendingRouteHasDriverLeg=false;
  driverHomePendingRouteTripId=null;
  driverHomeMap?.removeRoute('driver-home-pending-route');
  renderDriverHomeRequests(driverHomePendingTrips);
@@ -1723,7 +1735,7 @@ function renderDriverHomeRequests(trips){
  if(!driverHomePendingTrips.some(item=>String(item.tripId)===String(driverHomeFocusTripId)))driverHomeFocusTripId=String(driverHomePendingTrips[0]?.tripId||'');
  if(previousFocus!==driverHomeFocusTripId){
   driverHomeMapUserMoved=false;
-  driverHomePendingRoute=null;
+  driverHomePendingRoute=null;driverHomePendingRouteHasDriverLeg=false;
   driverHomePendingRouteTripId=null;
   driverHomePendingRouteFailedAttempts=0;
   driverHomePendingRouteVersion++;
@@ -1739,7 +1751,7 @@ function renderDriverHomeRequests(trips){
   panel.classList.add('hidden');
   list.textContent='No hay solicitudes pendientes.';
   driverHomePendingRouteVersion++;
-  driverHomePendingRoute=null;
+  driverHomePendingRoute=null;driverHomePendingRouteHasDriverLeg=false;
   driverHomePendingRouteTripId=null;
   driverHomePendingRouteLoading=false;driverHomePendingRouteFailedAttempts=0;
   driverHomeMap?.removeRoute('driver-home-pending-route');
@@ -1807,8 +1819,7 @@ function updateDriverHomeRequestDistanceLabels(id,pickupText,destinationText){
  });
 }
 function driverHomeRequestRoutePoints(trip,location=latestDriverLocation){
- const stops=Array.isArray(trip?.stops)?trip.stops:[];
- return [...(location?[location]:[]),trip.origin,...stops,trip.destination].map(point=>({lat:Number(point?.lat),lon:Number(point?.lon)}));
+ return getDriverHomeRequestRoutePoints(trip,location);
 }
 function driverHomeRequestRouteCoordinates(trip){
  const stops=Array.isArray(trip?.stops)?trip.stops:[];
@@ -1955,7 +1966,7 @@ function destroyDriverHomeMap(){
  if(driverHomeMapUserMoveUnsub){try{driverHomeMapUserMoveUnsub()}catch{}driverHomeMapUserMoveUnsub=null}
  driverHomeNavigationRequestVersion++;driverHomeNavigationLoading=false;driverHomeNavigation.lastAttemptAt=0;
  if(driverHomeMap){try{driverHomeMap.remove()}catch(error){console.warn('No se pudo desmontar el mapa de Inicio:',error)}}
- driverHomeMap=null;driverHomeMapMarker=null;driverHomeMapFirstFix=false;driverHomeMarkerMode='dot';driverHomeRequestMarkers.clear();driverHomeMapUserMoved=false;driverHomePendingRouteVersion++;driverHomePendingRoute=null;driverHomePendingRouteTripId=null;driverHomePendingRouteLoading=false;byId('driverHomeRecenterButton')?.classList.add('hidden');
+ driverHomeMap=null;driverHomeMapMarker=null;driverHomeMapFirstFix=false;driverHomeMarkerMode='dot';driverHomeRequestMarkers.clear();driverHomeMapUserMoved=false;driverHomePendingRouteVersion++;driverHomePendingRoute=null;driverHomePendingRouteHasDriverLeg=false;driverHomePendingRouteTripId=null;driverHomePendingRouteLoading=false;byId('driverHomeRecenterButton')?.classList.add('hidden');
 }
 function refitDriverHomeRoute(){
  if(!driverHomeMap||driverHomeMapUserMoved)return;
@@ -2151,7 +2162,7 @@ async function startDriverGps(){
    perf.mark('gps.permission.unavailable');
    return;
   }
-  const watchOptions={enableHighAccuracy:true,maximumAge:0,timeout:30000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:true};
+  const watchOptions={enableHighAccuracy:true,maximumAge:0,timeout:60000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:false};
   let watchId=null;const gpsAcquisitionStartedAt=performance.now();let firstGpsFixRecorded=false;
   const onPosition=async pos=>{
    if(watchId===null||driverWatchId!==watchId||gpsGeneration!==driverGpsGeneration||currentUser?.uid!==gpsUid||currentRole?.role!==gpsRole||(['driver','admin'].includes(gpsRole)&&!driverWantsOnline&&!activeTripId))return;
@@ -2211,16 +2222,23 @@ async function startDriverGps(){
    driverWatchId=null;
    clearWatch(watchId);
    const nativeErrorCode=String(error?.code||'');
-   perf.mark('gps.watch.error',{code:nativeErrorCode==='OS-PLUG-GLOC-0007'?7:Number(nativeErrorCode)||0});
+   const nativeCodeMatch=nativeErrorCode.match(/(\\d{4})$/);
+   const normalizedCode=nativeCodeMatch?Number(nativeCodeMatch[1]):Number(nativeErrorCode)||0;
    const message=String(error?.message||'');
+   const permissionDenied=normalizedCode===3||error?.code===1||/permission|denied/i.test(message);
+   const servicesDisabled=normalizedCode===7||normalizedCode===17||/disabled|not enabled|services.*off|gps.*off/i.test(message);
+   perf.mark('gps.watch.error',{code:normalizedCode});
+   diagnostics.mark('gps.watch.error',{code:nativeErrorCode,normalizedCode,message:message.slice(0,160)});
    if(byId('driverGpsStatus')){
-    byId('driverGpsStatus').textContent=error?.code===1||/permission|denied/i.test(message)
-     ?'Permiso de ubicación denegado. Habilitalo en Ajustes de Android.'
-     :/disabled|not enabled|services.*off|gps.*off/i.test(message)
+    byId('driverGpsStatus').textContent=permissionDenied
+     ?'Permiso de ubicación precisa denegado. Habilitalo en Ajustes de Android.'
+     :servicesDisabled
       ?'Activá la ubicación del dispositivo y volvé a intentar.'
-      :'Se perdió la señal GPS. Reintentando automáticamente…';
+      :normalizedCode===10||error?.code===3
+       ?'No se obtuvo una señal GPS a tiempo. Esperando una lectura precisa y reintentando…'
+       :'No se pudo obtener una posición GPS precisa. Reintentando automáticamente…';
    }
-   if(!(error?.code===1||/permission|denied/i.test(message)))scheduleDriverGpsRetry(gpsUid,gpsRole);
+   if(!permissionDenied)scheduleDriverGpsRetry(gpsUid,gpsRole);
   };
   watchId=watchPosition(onPosition,onWatchError,watchOptions);
   driverWatchId=watchId;
@@ -2502,7 +2520,7 @@ async function handleDriverTripDecision(id,decision){
   const acceptedAt=trip.acceptedAt||Date.now();
   await update(ref(db,'trips/'+id),{status:'accepted',acceptedAt,updatedAt:Date.now()});
   await update(ref(db,`tripInbox/${carId}/${id}`),{status:'accepted'});
-  driverHomeMapUserMoved=false;driverHomeLastHeading=null;if(latestDriverLocation)latestDriverLocation={...latestDriverLocation,heading:null};byId('driverHomeRecenterButton')?.classList.add('hidden');driverHomePendingRouteVersion++;driverHomePendingRoute=null;driverHomePendingRouteTripId=null;driverHomePendingRouteLoading=false;driverHomeMap?.removeRoute('driver-home-pending-route');
+  driverHomeMapUserMoved=false;driverHomeLastHeading=null;if(latestDriverLocation)latestDriverLocation={...latestDriverLocation,heading:null};byId('driverHomeRecenterButton')?.classList.add('hidden');driverHomePendingRouteVersion++;driverHomePendingRoute=null;driverHomePendingRouteHasDriverLeg=false;driverHomePendingRouteTripId=null;driverHomePendingRouteLoading=false;driverHomeMap?.removeRoute('driver-home-pending-route');
   renderDriverActiveTrip({...trip,status:'accepted',acceptedAt},id);
   showView('inicio');
   await remove(ref(db,'driverLocations/'+carId));
@@ -2540,7 +2558,7 @@ async function finishActiveDriverTrip(){
   if(!carTx.committed)throw new Error('El coche ya no tiene asociado este viaje.');
   await remove(ref(db,'trips/'+id+'/driverLocation'));
   activeTripId=null;activeTripData=null;driverHomeMapUserMoved=false;driverHomeLastHeading=null;if(latestDriverLocation)latestDriverLocation={...latestDriverLocation,heading:null};byId('driverHomeRecenterButton')?.classList.add('hidden');
-  driverHomePendingRouteVersion++;driverHomePendingRoute=null;driverHomePendingRouteTripId=null;driverHomePendingRouteLoading=false;driverHomeMap?.removeRoute('driver-home-pending-route');
+  driverHomePendingRouteVersion++;driverHomePendingRoute=null;driverHomePendingRouteHasDriverLeg=false;driverHomePendingRouteTripId=null;driverHomePendingRouteLoading=false;driverHomeMap?.removeRoute('driver-home-pending-route');
   driverHomeNavigationRequestVersion++;driverHomeNavigationLoading=false;
   driverHomeNavigation={tripId:null,stage:null,route:null,lastAttemptAt:0,lastRerouteAt:0,rerouteCount:0,failedAttempts:0};
   driverHomeMap?.removeRoute('driver-home-navigation-route');
