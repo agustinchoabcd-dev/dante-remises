@@ -847,7 +847,7 @@ function renderAdminOperationalHealth(){
   const gpsAgeSeconds=latestDriverLocation?Math.max(0,Math.round((Date.now()-latestDriverLocation.updatedAt)/1000)):null;
   const gpsStatus=driverWatchId!==null?(latestDriverLocation?(gpsAgeSeconds>30?'Sin actualización · última ±'+latestDriverLocation.accuracy+' m hace '+gpsAgeSeconds+' s':'Activo · ±'+latestDriverLocation.accuracy+' m · hace '+gpsAgeSeconds+' s'):'Buscando primera posición'):driverWantsOnline?'Esperando señal GPS':'Inactivo en este dispositivo';
   const tripStatus=activeTripId?'Viaje activo':'Sin viaje activo';
-  const perfSummary=perf.summary();
+  const perfSummary=perf.summary().filter(item=>!String(item.name||'').startsWith('gps.'));
   const perfRecords=perf.records.slice(-80);
   const firebaseEvents=events.filter(event=>event.type.startsWith('firebase.'));
   const networkEvents=events.filter(event=>event.type.startsWith('network.'));
@@ -867,8 +867,9 @@ function renderAdminOperationalHealth(){
   const connectionState=!online||firebaseConnectedState===false?'bad':firebaseConnectedState===true?'good':'warn';
   const firebaseState=firebaseConnectedState===false?'bad':firebaseConnectedState===true?'good':'warn';
   const fleetOnline=carRows.filter(car=>car.online).length;
-  const gpsTone=driverWatchId!==null?(latestDriverLocation&&gpsAgeSeconds<=30?'good':'warn'):(driverWantsOnline?'warn':'warn');
-  const pushTone=latestPush?.type.endsWith('.error')?'bad':latestPush?'good':'warn';
+  const gpsTone=driverWatchId!==null?(latestDriverLocation&&gpsAgeSeconds<=30?'good':'warn'):(driverWantsOnline||activeTripId?'warn':'good');
+  const pushRegistrationStatus=byId('tripAlertRegistrationStatus')?.textContent||'';
+  const pushTone=latestPush?.type.endsWith('.error')?'bad':latestPush?'good':/registrad/i.test(pushRegistrationStatus)?'good':'warn';
   const errorTone=errors.length?'warn':'good';
   const perfTone=perfSummary.some(item=>item.p95Ms>=1000)?'warn':'good';
   const reports=[
