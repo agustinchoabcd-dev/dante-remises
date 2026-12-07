@@ -119,7 +119,7 @@ test("manual GPS acquisition retries independent precise fixes and stops at 25 m
    attempts++;options.push(nextOptions);
    success({timestamp:1000+attempts,coords:{accuracy:attempts===1?180:15}});
   },
-  attempts:3,attemptTimeoutMs:1000
+  attempts:3,attemptTimeoutMs:1000,nowImpl:()=>1000
  });
  assert.equal(attempts,2);
  assert.equal(result.position.coords.accuracy,15);
@@ -178,10 +178,38 @@ test("manual GPS acquisition keeps the best poor fix but reports the failed prec
  let attempts=0;
  const result=await acquireBestGpsFix({
   getCurrentPositionImpl:(success)=>{attempts++;success({timestamp:2000+attempts,coords:{accuracy:attempts===1?220:150}})},
-  attempts:3,attemptTimeoutMs:1000
+  attempts:3,attemptTimeoutMs:1000,nowImpl:()=>2000
  });
  assert.equal(result.sampleCount,3);
  assert.equal(result.attemptCount,3);
  assert.equal(result.position.coords.accuracy,150);
  assert.equal(result.targetAccuracyReached,false);
+});
+
+test("manual GPS acquisition discards stale cached fixes and uses Android fallback",async()=>{
+ let calls=0;
+ const result=await acquireBestGpsFix({
+  getCurrentPositionImpl:(success,error,options)=>{
+   calls++;
+   assert.equal(options.enableLocationFallback,true);
+   success({timestamp:calls===1?1_000:19_500,coords:{accuracy:calls===1?5:18}});
+  },
+  attempts:2,attemptTimeoutMs:1000,maxFixAgeMs:10_000,nowImpl:()=>20_000
+ });
+ assert.equal(calls,2);
+ assert.equal(result.position.coords.accuracy,18);
+ assert.equal(result.sampleCount,2);
+ assert.equal(result.freshSampleCount,1);
+ assert.equal(result.staleSampleCount,1);
+ assert.equal(result.targetAccuracyReached,true);
+});
+
+test("manual GPS acquisition fails explicitly when the provider returns only stale positions",async()=>{
+ await assert.rejects(
+  acquireBestGpsFix({
+   getCurrentPositionImpl:success=>success({timestamp:1_000,coords:{accuracy:5}}),
+   attempts:2,attemptTimeoutMs:1000,maxFixAgeMs:10_000,nowImpl:()=>20_000
+  }),
+  error=>error.code==="STALE_POSITION"&&error.staleSampleCount===2&&error.sampleCount===2
+ );
 });
