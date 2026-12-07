@@ -271,7 +271,7 @@
       this.routes.set(id, handle);
       return handle;
     }
-    addRoutePreview(id, legs) {
+    addRoutePreview(id, legs, options = {}) {
       this.removeRoute(id);
       const colors = ['#eab308', '#166534'];
       const legOffset = Math.max(0,Number(options.legOffset)||0);
