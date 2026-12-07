@@ -127,7 +127,7 @@ test("manual GPS acquisition retries independent precise fixes and stops at 25 m
  assert.equal(result.attemptCount,2);
  assert.equal(result.targetAccuracyReached,true);
  assert.equal(options[0].enableHighAccuracy,true);
- assert.equal(options[0].enableLocationFallback,false);
+ assert.equal(options[0].enableLocationFallback,true);
 });
 
 test("GPS summary includes the number of samples and whether the precision target was reached",()=>{
