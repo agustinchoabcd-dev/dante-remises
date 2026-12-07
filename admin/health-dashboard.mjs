@@ -1,6 +1,6 @@
 import { performanceMonitor } from "../perf-monitor.mjs";
 import { diagnostics } from "../diagnostics-monitor.mjs";
-import { watchPosition, clearWatch, isGeolocationAvailable, requestPreciseLocationPermission } from "../native-bridge.js";
+import { getCurrentPosition, isGeolocationAvailable, requestPreciseLocationPermission } from "../native-bridge.js";
 
 const STATUS_LABELS = Object.freeze({good:"Correcto",warn:"Revisar",bad:"Error"});
 let latestLocalChecks = [];
@@ -120,25 +120,44 @@ export function refreshDiagnosticReportData(report,{events=[],capacity=500,pendi
   }
   const sync=report.sections?.firebase?.data?.diagnosticsSync;
   if(sync)Object.assign(sync,{status:String(syncStatus||"unknown"),pendingEvents:pending,lastUploadAt,lastError:String(syncError||""),lastAttempt});
+  const queueCheck=Array.isArray(report.checks)?report.checks.find(item=>item?.label==="Cola de diagnósticos"):null;
+  if(queueCheck){
+    const queueWarn=pending>=20||(pending>0&&String(syncStatus||"unknown")!=="ok");
+    queueCheck.status=queueWarn?"warn":"good";
+    queueCheck.detail=pending===0?"No hay eventos pendientes informados.":pending+" eventos pendientes · última sincronización: "+String(syncStatus||"desconocido")+".";
+  }
   report.recentDiagnosticEvents=retained;
   report.diagnosticErrors=summarizeDiagnosticErrors(retained);
   report.diagnosticWindow=windowInfo;
   return report;
 }
 
-export function summarizeHealthReports(reports = {}) {
+export function summarizeHealthReports(reports = {}, checks = []) {
   const entries=Object.entries(reports);
-  const failures=entries.filter(([,report])=>report.status==="bad");
-  const warnings=entries.filter(([id,report])=>report.status==="warn"&&!(id==="fleet-gps"&&/inactivo en este dispositivo/i.test(report.summary||"")));
-  const pending=Number(reports.firebase?.data?.diagnosticsSync?.pendingEvents)||0;
-  const status=failures.length?"bad":warnings.length||pending>0?"warn":"good";
-  return {status,label:STATUS_LABELS[status],failures:failures.length,warnings:warnings.length,pendingEvents:pending,sections:entries.length,countScope:"sections"};
+  const sectionFailures=entries.filter(([,report])=>report.status==="bad");
+  const sectionWarnings=entries.filter(([id,report])=>report.status==="warn"&&!(id==="fleet-gps"&&/inactivo en este dispositivo/i.test(report.summary||"")));
+  const checkList=Array.isArray(checks)?checks:[];
+  const checkFailures=checkList.filter(item=>item?.status==="bad");
+  const checkWarnings=checkList.filter(item=>item?.status==="warn");
+  const pending=Math.max(0,Number(reports.firebase?.data?.diagnosticsSync?.pendingEvents)||0);
+  const syncStatus=String(reports.firebase?.data?.diagnosticsSync?.status||"unknown");
+  const pendingWarning=pending>=20||(pending>0&&syncStatus!=="ok");
+  const failures=sectionFailures.length+checkFailures.length;
+  const warnings=sectionWarnings.length+checkWarnings.length+(pendingWarning?1:0);
+  const status=failures?"bad":warnings?"warn":"good";
+  return {
+    status,label:STATUS_LABELS[status],failures,warnings,pendingEvents:pending,
+    sections:entries.length,checks:checkList.length,
+    sectionFailures:sectionFailures.length,sectionWarnings:sectionWarnings.length,
+    checkFailures:checkFailures.length,checkWarnings:checkWarnings.length,
+    pendingWarning,countScope:"sections_and_checks"
+  };
 }
 export function buildHealthExport({reports={},performance=[],performanceRecords=[],gpsQuality={},checks=latestLocalChecks,diagnostics=[],diagnosticsCapacity=500,diagnosticsSession={},geocodingCache=null,runtimeInfo={}}={}) {
   return JSON.stringify({
     application:"Dante Remises",capturedAt:new Date().toISOString(),
     scope:"Diagnóstico técnico de esta sesión. Incluye todos los registros técnicos disponibles en memoria; no incluye coordenadas, mensajes, documentos ni credenciales.",
-    summary:summarizeHealthReports(reports),sections:reports,
+    summary:summarizeHealthReports(reports,checks),sections:reports,
     performance,performanceRecords,gpsQuality,geocodingCache,runtimeInfo,checks,
     checksStatus:checks.length?"completed":"not_run",checksCapturedAt:checks.length?latestLocalChecksAt:null,
     diagnosticErrors:summarizeDiagnosticErrors(diagnostics),
@@ -161,14 +180,14 @@ export function enhanceAdminHealth(content) {
   const doc=content.ownerDocument;
   content.querySelector("[data-health-dashboard]")?.remove();
   const reports=parseReports(content);
-  const summary=summarizeHealthReports(reports);
+  const summary=summarizeHealthReports(reports,latestLocalChecks);
   const dashboard=element(doc,"section","admin-health-dashboard");
   dashboard.dataset.healthDashboard="true";
   const hero=element(doc,"div","admin-health-hero");
   const copy=element(doc,"div","admin-health-hero-copy");
   copy.append(element(doc,"span","admin-health-kicker","CENTRO DE DIAGNÓSTICO"));
   copy.append(element(doc,"h3","",summary.status==="bad"?"El sistema necesita atención":summary.status==="warn"?"Hay aspectos para revisar":"Estado operativo correcto"));
-  copy.append(element(doc,"p","",summary.failures+" apartados en estado de error · "+summary.warnings+" apartados para revisar · "+summary.pendingEvents+" eventos pendientes"));
+  copy.append(element(doc,"p","",summary.failures+" fallos entre apartados y comprobaciones · "+summary.warnings+" advertencias · "+summary.pendingEvents+" eventos pendientes"));
   const state=element(doc,"span","admin-health-overall-status",summary.label);
   state.dataset.state=summary.status;
   hero.append(copy,state);
@@ -234,43 +253,44 @@ export function enhanceAdminHealth(content) {
   content.prepend(dashboard);
   return true;
 }
-export function acquireBestGpsFix({
-  watchPositionImpl=watchPosition,
-  clearWatchImpl=clearWatch,
+export async function acquireBestGpsFix({
+  getCurrentPositionImpl=getCurrentPosition,
   targetAccuracyMeters=25,
-  timeoutMs=20_000,
-  setTimer=globalThis.setTimeout,
-  clearTimer=globalThis.clearTimeout
+  attempts=3,
+  attemptTimeoutMs=15_000,
+  enableLocationFallback=false
 }={}) {
-  return new Promise((resolve,reject)=>{
-    let watchId=null,best=null,sampleCount=0,timer=null,settled=false;
-    const finish=(error=null,position=best)=>{
-      if(settled)return;
-      settled=true;
-      if(timer!==null)clearTimer(timer);
-      if(watchId!==null&&watchId!==undefined){try{clearWatchImpl(watchId)}catch{}}
-      if(position){
-        resolve({position,sampleCount,targetAccuracyReached:Number(position.coords?.accuracy)<=targetAccuracyMeters});
-      }else{
-        reject(error||{code:3,message:"No se obtuvo ninguna posición GPS durante la ventana de adquisición."});
-      }
-    };
-    timer=setTimer(()=>finish(null,best),timeoutMs);
+  let best=null,sampleCount=0,lastError=null,attemptCount=0;
+  const maxAttempts=Math.max(1,Math.min(5,Math.floor(Number(attempts)||3)));
+  const timeout=Math.max(1_000,Number(attemptTimeoutMs)||15_000);
+  for(let index=0;index<maxAttempts;index++){
+    attemptCount++;
     try{
-      watchId=watchPositionImpl(position=>{
-        if(!position?.coords)return;
-        sampleCount++;
-        const accuracy=Number(position.coords.accuracy);
-        if(!Number.isFinite(accuracy)||accuracy<=0)return;
-        if(!best||accuracy<Number(best.coords?.accuracy))best=position;
-        if(accuracy<=targetAccuracyMeters)finish(null,position);
-      },error=>finish(error,best),{
-        enableHighAccuracy:true,maximumAge:0,timeout:timeoutMs,
-        interval:1000,minimumUpdateInterval:1000,enableLocationFallback:true
+      const position=await new Promise((resolve,reject)=>{
+        getCurrentPositionImpl(resolve,reject,{
+          enableHighAccuracy:true,maximumAge:0,timeout,
+          enableLocationFallback:enableLocationFallback===true
+        });
       });
-      if(watchId===null||watchId===undefined)finish({code:2,message:"No se pudo iniciar la adquisición GPS."});
-    }catch(error){finish(error,best)}
-  });
+      if(!position?.coords)continue;
+      sampleCount++;
+      const accuracy=Number(position.coords.accuracy);
+      if(!Number.isFinite(accuracy)||accuracy<=0)continue;
+      if(!best||accuracy<Number(best.coords?.accuracy))best=position;
+      if(accuracy<=targetAccuracyMeters){
+        return {position,sampleCount,attemptCount,targetAccuracyReached:true,lastError};
+      }
+    }catch(error){
+      lastError={code:String(error?.code||""),name:String(error?.name||""),message:String(error?.message||"").slice(0,180)};
+    }
+  }
+  if(best)return {position:best,sampleCount,attemptCount,targetAccuracyReached:Number(best.coords?.accuracy)<=targetAccuracyMeters,lastError};
+  const error=new Error(lastError?.message||"No se obtuvo ninguna posición GPS precisa tras "+attemptCount+" intentos.");
+  error.code=lastError?.code||"POSITION_UNAVAILABLE";
+  error.name=lastError?.name||"GeolocationError";
+  error.sampleCount=sampleCount;
+  error.attemptCount=attemptCount;
+  throw error;
 }
 
 export async function runLocalChecks(doc,content) {
@@ -294,7 +314,7 @@ export async function runLocalChecks(doc,content) {
       checks.push({label:"Prueba GPS real",status:"warn",detail:"No se obtuvo permiso de ubicación precisa. No se obtuvo ni guardó una posición."});
     }
     else {
-      const acquisition=await acquireBestGpsFix({targetAccuracyMeters:25,timeoutMs:20_000});
+      const acquisition=await acquireBestGpsFix({targetAccuracyMeters:25,attempts:3,attemptTimeoutMs:15_000,enableLocationFallback:false});
       const position=acquisition.position;
       const accuracy=Number(position?.coords?.accuracy);
       const ageMs=Math.max(0,Date.now()-Number(position?.timestamp||Date.now()));
@@ -304,15 +324,18 @@ export async function runLocalChecks(doc,content) {
         checks.push({label:"Prueba GPS real",status:"warn",detail:"El proveedor no informó una precisión válida."});
       }
       else {
-        performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{accuracyMeters:accuracy,ageMs,failed:0,sampleCount:acquisition.sampleCount,targetAccuracyReached:acquisition.targetAccuracyReached?1:0});
+        performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{accuracyMeters:accuracy,ageMs,failed:acquisition.targetAccuracyReached?0:1,sampleCount:acquisition.sampleCount,attemptCount:acquisition.attemptCount,targetAccuracyReached:acquisition.targetAccuracyReached?1:0,lastErrorCode:Number(String(acquisition.lastError?.code||"").match(/(\\d{4})$/)?.[1])||0});
         const quality=accuracy<=25?"Alta":accuracy<=75?"Media":"Baja";
-        checks.push({label:"Prueba GPS real",status:accuracy<=25?"good":accuracy<=75?"warn":"bad",detail:"Mejor precisión obtenida ±"+Math.round(accuracy)+" m ("+quality+") · "+acquisition.sampleCount+" muestras · "+(acquisition.targetAccuracyReached?"objetivo ≤25 m alcanzado":"no se alcanzó el objetivo ≤25 m")+" · "+Math.round(elapsedMs)+" ms · antigüedad "+Math.round(ageMs)+" ms. Coordenadas no guardadas."});
+        const providerNote=acquisition.lastError?" · último error del proveedor "+(acquisition.lastError.code||acquisition.lastError.name||"")+(acquisition.lastError.message?": "+acquisition.lastError.message:""):"";
+        checks.push({label:"Prueba GPS real",status:accuracy<=25?"good":accuracy<=75?"warn":"bad",detail:"Mejor precisión obtenida ±"+Math.round(accuracy)+" m ("+quality+") · "+acquisition.sampleCount+" muestras en "+acquisition.attemptCount+" intentos · "+(acquisition.targetAccuracyReached?"objetivo ≤25 m alcanzado":"no se alcanzó el objetivo ≤25 m")+" · "+Math.round(elapsedMs)+" ms · antigüedad "+Math.round(ageMs)+" ms"+providerNote+". Coordenadas no guardadas."});
       }
     }
   } catch(error) {
     const elapsedMs=Math.max(0,performance.now()-gpsStarted);
-    performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{failed:1,errorCode:Number(error?.code)||0});
-    const errorLabel=Number(error?.code)===1?"permiso denegado":Number(error?.code)===2?"posición no disponible":Number(error?.code)===3?"tiempo de espera agotado":String(error?.name||"Error");
+    const rawCode=String(error?.code||"");
+    const normalizedCode=Number(rawCode.match(/(\\d{4})$/)?.[1])||Number(rawCode)||0;
+    performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{failed:1,errorCode:normalizedCode,attemptCount:Number(error?.attemptCount)||0,sampleCount:Number(error?.sampleCount)||0});
+    const errorLabel=normalizedCode===3||Number(error?.code)===1?"permiso denegado":normalizedCode===7||normalizedCode===17?"servicio de ubicación desactivado":normalizedCode===10||Number(error?.code)===3?"tiempo de espera agotado":String(error?.name||"Error");
     checks.push({label:"Prueba GPS real",status:"bad",detail:"No se obtuvo posición en "+Math.round(elapsedMs)+" ms · "+errorLabel+" · código "+(Number(error?.code)||"sin código")});
   }
   const mapReady=!!win.DanteMap;
@@ -322,7 +345,9 @@ export async function runLocalChecks(doc,content) {
   const firebase=reports.firebase?.data?.realtimeDatabase?.connected;
   checks.push({label:"Firebase RTDB",status:firebase===true?"good":firebase===false?"bad":"warn",detail:firebase===true?"Conexión confirmada en el último informe.":firebase===false?"El último informe indica desconexión.":"No hay dato suficiente en el informe actual."});
   const pending=Number(reports.firebase?.data?.diagnosticsSync?.pendingEvents)||0;
-  checks.push({label:"Cola de diagnósticos",status:pending>0?"warn":"good",detail:pending>0?pending+" eventos pendientes de sincronización.":"No hay eventos pendientes informados."});
+  const syncStatus=String(reports.firebase?.data?.diagnosticsSync?.status||"unknown");
+  const queueWarn=pending>=20||(pending>0&&syncStatus!=="ok");
+  checks.push({label:"Cola de diagnósticos",status:queueWarn?"warn":"good",detail:pending>0?pending+" eventos pendientes · última sincronización: "+syncStatus+".":"No hay eventos pendientes informados."});
   return checks;
 }
 export function renderChecks(content,checks) {
