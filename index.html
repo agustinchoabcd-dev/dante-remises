@@ -2223,11 +2223,13 @@ async function startDriverGps(){
    driverWatchId=null;
    clearWatch(watchId);
    const nativeErrorCode=String(error?.code||'');
-   const nativeCodeMatch=nativeErrorCode.match(/(\d{4})$/);
+   const nativeCodeMatch=nativeErrorCode.match(/^OS-PLUG-GLOC-(\d{4})$/);
+   const isNativePluginError=!!nativeCodeMatch;
    const normalizedCode=nativeCodeMatch?Number(nativeCodeMatch[1]):Number(nativeErrorCode)||0;
    const message=String(error?.message||'');
-   const permissionDenied=normalizedCode===3||error?.code===1||/permission|denied/i.test(message);
-   const servicesDisabled=normalizedCode===7||normalizedCode===17||/disabled|not enabled|services.*off|gps.*off/i.test(message);
+   const permissionDenied=(isNativePluginError&&normalizedCode===3)||error?.code===1||/permission|denied/i.test(message);
+   const servicesDisabled=(isNativePluginError&&(normalizedCode===7||normalizedCode===17))||/disabled|not enabled|services.*off|gps.*off/i.test(message);
+   const timedOut=(isNativePluginError&&normalizedCode===10)||error?.code===3;
    perf.mark('gps.watch.error',{code:normalizedCode});
    diagnostics.mark('gps.watch.error',{code:nativeErrorCode,normalizedCode,message:message.slice(0,160)});
    if(byId('driverGpsStatus')){
@@ -2235,7 +2237,7 @@ async function startDriverGps(){
      ?'Permiso de ubicación precisa denegado. Habilitalo en Ajustes de Android.'
      :servicesDisabled
       ?'Activá la ubicación del dispositivo y volvé a intentar.'
-      :normalizedCode===10||error?.code===3
+       :timedOut
        ?'No se obtuvo una señal GPS a tiempo. Esperando una lectura precisa y reintentando…'
        :'No se pudo obtener una posición GPS precisa. Reintentando automáticamente…';
    }
