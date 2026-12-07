@@ -242,6 +242,9 @@ test("stage-one preview refreshes with smaller GPS movement and keeps its microp
   assert.match(html,/driverHomeDistanceMeters\(driverHomePendingRouteLastLocation,routeLocation\)>25/);
   assert.match(html,/now-driverHomePendingRouteLastAttemptAt<10000/);
   assert.match(html,/durationMs:2600,pauseMs:240/);
+  assert.match(html,/function scheduleDriverHomePendingRouteGpsExpiry\(\)/);
+  assert.match(html,/age>=45000/);
+  assert.match(html,/if\(!fresh\)void ensureDriverHomePendingRoute\(true\)/);
 });
 
 test("active navigation refreshes on meaningful route age/distance or off-route deviation", () => {
