@@ -77,7 +77,7 @@ export function summarizeGpsMeasurements(records = [], currentTracking = null) {
     latestManualDiagnostic:latest?{
       accuracyMeters:Number.isFinite(manualAccuracy)&&manualAccuracy>0?Number(manualAccuracy.toFixed(1)):null,
       quality:manualQuality,status:manualStatus,durationMs:Number.isFinite(latest.durationMs)?Number(latest.durationMs.toFixed(1)):null,
-      ageMs:Number.isFinite(Number(latest.details?.ageMs))?Number(latest.details.ageMs):null,sampleCount:Number.isFinite(Number(latest.details?.sampleCount))?Number(latest.details.sampleCount):null,attemptCount:Number.isFinite(Number(latest.details?.attemptCount))?Number(latest.details.attemptCount):null,errorCode:Number.isFinite(Number(latest.details?.lastErrorCode??latest.details?.errorCode))?Number(latest.details?.lastErrorCode??latest.details?.errorCode):null,targetAccuracyReached:Number(latest.details?.targetAccuracyReached)===1,failed:manualFailed
+      ageMs:Number.isFinite(Number(latest.details?.ageMs))?Number(latest.details.ageMs):null,sampleCount:Number.isFinite(Number(latest.details?.sampleCount))?Number(latest.details.sampleCount):null,freshSampleCount:Number.isFinite(Number(latest.details?.freshSampleCount))?Number(latest.details.freshSampleCount):null,staleSampleCount:Number.isFinite(Number(latest.details?.staleSampleCount))?Number(latest.details.staleSampleCount):0,attemptCount:Number.isFinite(Number(latest.details?.attemptCount))?Number(latest.details.attemptCount):null,errorCode:Number.isFinite(Number(latest.details?.lastErrorCode??latest.details?.errorCode))?Number(latest.details?.lastErrorCode??latest.details?.errorCode):null,targetAccuracyReached:Number(latest.details?.targetAccuracyReached)===1,failed:manualFailed
     }:null,
     trackingState:tracking
   };
@@ -269,13 +269,16 @@ export function enhanceAdminHealth(content) {
 export async function acquireBestGpsFix({
   getCurrentPositionImpl=getCurrentPosition,
   targetAccuracyMeters=25,
-  attempts=3,
-  attemptTimeoutMs=15_000,
-  enableLocationFallback=false
+  attempts=2,
+  attemptTimeoutMs=20_000,
+  enableLocationFallback=true,
+  maxFixAgeMs=10_000,
+  nowImpl=Date.now
 }={}) {
-  let best=null,sampleCount=0,lastError=null,attemptCount=0;
-  const maxAttempts=Math.max(1,Math.min(5,Math.floor(Number(attempts)||3)));
-  const timeout=Math.max(1_000,Number(attemptTimeoutMs)||15_000);
+  let best=null,sampleCount=0,freshSampleCount=0,staleSampleCount=0,lastError=null,attemptCount=0;
+  const maxAttempts=Math.max(1,Math.min(5,Math.floor(Number(attempts)||2)));
+  const timeout=Math.max(1_000,Number(attemptTimeoutMs)||20_000);
+  const maxAge=Math.max(1_000,Number(maxFixAgeMs)||10_000);
   for(let index=0;index<maxAttempts;index++){
     attemptCount++;
     try{
@@ -287,21 +290,30 @@ export async function acquireBestGpsFix({
       });
       if(!position?.coords)continue;
       sampleCount++;
+      const timestamp=Number(position.timestamp);
+      const ageMs=Number(nowImpl())-timestamp;
+      if(!Number.isFinite(timestamp)||!Number.isFinite(ageMs)||ageMs < -5_000||ageMs > maxAge){
+        staleSampleCount++;
+        continue;
+      }
+      freshSampleCount++;
       const accuracy=Number(position.coords.accuracy);
       if(!Number.isFinite(accuracy)||accuracy<=0)continue;
       if(!best||accuracy<Number(best.coords?.accuracy))best=position;
       if(accuracy<=targetAccuracyMeters){
-        return {position,sampleCount,attemptCount,targetAccuracyReached:true,lastError};
+        return {position,sampleCount,freshSampleCount,staleSampleCount,attemptCount,targetAccuracyReached:true,lastError};
       }
     }catch(error){
       lastError={code:String(error?.code||""),name:String(error?.name||""),message:String(error?.message||"").slice(0,180)};
     }
   }
-  if(best)return {position:best,sampleCount,attemptCount,targetAccuracyReached:Number(best.coords?.accuracy)<=targetAccuracyMeters,lastError};
-  const error=new Error(lastError?.message||"No se obtuvo ninguna posición GPS precisa tras "+attemptCount+" intentos.");
-  error.code=lastError?.code||"POSITION_UNAVAILABLE";
+  if(best)return {position:best,sampleCount,freshSampleCount,staleSampleCount,attemptCount,targetAccuracyReached:Number(best.coords?.accuracy)<=targetAccuracyMeters,lastError};
+  const error=new Error(lastError?.message||(staleSampleCount?"El proveedor sólo devolvió posiciones GPS desactualizadas.":"No se obtuvo ninguna posición GPS precisa tras "+attemptCount+" intentos."));
+  error.code=lastError?.code||(staleSampleCount?"STALE_POSITION":"POSITION_UNAVAILABLE");
   error.name=lastError?.name||"GeolocationError";
   error.sampleCount=sampleCount;
+  error.freshSampleCount=freshSampleCount;
+  error.staleSampleCount=staleSampleCount;
   error.attemptCount=attemptCount;
   throw error;
 }
@@ -327,7 +339,7 @@ export async function runLocalChecks(doc,content) {
       checks.push({label:"Prueba GPS real",status:"warn",detail:"No se obtuvo permiso de ubicación precisa. No se obtuvo ni guardó una posición."});
     }
     else {
-      const acquisition=await acquireBestGpsFix({targetAccuracyMeters:25,attempts:3,attemptTimeoutMs:15_000,enableLocationFallback:false});
+      const acquisition=await acquireBestGpsFix({targetAccuracyMeters:25,attempts:2,attemptTimeoutMs:20_000,enableLocationFallback:true,maxFixAgeMs:10_000});
       const position=acquisition.position;
       const accuracy=Number(position?.coords?.accuracy);
       const ageMs=Math.max(0,Date.now()-Number(position?.timestamp||Date.now()));
@@ -340,7 +352,7 @@ export async function runLocalChecks(doc,content) {
         performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{accuracyMeters:accuracy,ageMs,failed:0,sampleCount:acquisition.sampleCount,attemptCount:acquisition.attemptCount,targetAccuracyReached:acquisition.targetAccuracyReached?1:0,lastErrorCode:Number(String(acquisition.lastError?.code||"").match(/(\d{4})$/)?.[1])||0});
         const quality=accuracy<=25?"Alta":accuracy<=75?"Media":"Baja";
         const providerNote=acquisition.lastError?" · último error del proveedor "+(acquisition.lastError.code||acquisition.lastError.name||"")+(acquisition.lastError.message?": "+acquisition.lastError.message:""):"";
-        checks.push({label:"Prueba GPS real",status:accuracy<=25?"good":accuracy<=75?"warn":"bad",detail:"Mejor precisión obtenida ±"+Math.round(accuracy)+" m ("+quality+") · "+acquisition.sampleCount+" muestras en "+acquisition.attemptCount+" intentos · "+(acquisition.targetAccuracyReached?"objetivo ≤25 m alcanzado":"no se alcanzó el objetivo ≤25 m")+" · "+Math.round(elapsedMs)+" ms · antigüedad "+Math.round(ageMs)+" ms"+providerNote+". Coordenadas no guardadas."});
+        checks.push({label:"Prueba GPS real",status:accuracy<=25?"good":accuracy<=75?"warn":"bad",detail:"Mejor precisión obtenida ±"+Math.round(accuracy)+" m ("+quality+") · "+acquisition.sampleCount+" muestras ("+acquisition.freshSampleCount+" recientes, "+acquisition.staleSampleCount+" descartadas por antigüedad) en "+acquisition.attemptCount+" intentos · "+(acquisition.targetAccuracyReached?"objetivo ≤25 m alcanzado":"no se alcanzó el objetivo ≤25 m")+" · "+Math.round(elapsedMs)+" ms · antigüedad "+Math.round(ageMs)+" ms"+providerNote+". Coordenadas no guardadas."});
       }
     }
   } catch(error) {
@@ -354,7 +366,7 @@ export async function runLocalChecks(doc,content) {
     const servicesDisabled=isNativePluginError&&(normalizedCode===7||normalizedCode===17);
     const timedOut=(isNativePluginError&&normalizedCode===10)||Number(error?.code)===3;
     const errorLabel=permissionDenied?"permiso denegado":servicesDisabled?"servicio de ubicación desactivado":timedOut?"tiempo de espera agotado":String(error?.name||"Error");
-    checks.push({label:"Prueba GPS real",status:"bad",detail:"No se obtuvo posición en "+Math.round(elapsedMs)+" ms · "+errorLabel+" · "+(Number(error?.attemptCount)||0)+" intentos · código "+(rawCode||"sin código")});
+    checks.push({label:"Prueba GPS real",status:"bad",detail:"No se obtuvo posición en "+Math.round(elapsedMs)+" ms · "+errorLabel+" · "+(Number(error?.attemptCount)||0)+" intentos · "+(Number(error?.sampleCount)||0)+" muestras · "+(Number(error?.staleSampleCount)||0)+" descartadas por antigüedad · código "+(rawCode||"sin código")});
   }
   const mapReady=!!win.DanteMap;
   const mapBackend=String(win.DANTE_MAP_ENGINE_LAST_USED||win.DanteMap?.backendPreference||"desconocido");
