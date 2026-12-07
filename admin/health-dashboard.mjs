@@ -24,6 +24,19 @@ export function setLatestLocalChecks(checks = []) {
 }
 export function getLatestLocalChecks() { return latestLocalChecks.map(item => ({ ...item })); }
 export function getLatestLocalChecksCapturedAt() { return latestLocalChecksAt; }
+export function refreshHealthSummary(content, checks = latestLocalChecks) {
+  const dashboard=content?.querySelector?.("[data-health-dashboard]");
+  if(!dashboard)return false;
+  const summary=summarizeHealthReports(parseReports(content),checks);
+  const copy=dashboard.querySelector(".admin-health-hero-copy");
+  const heading=copy?.querySelector("h3");
+  const detail=copy?.querySelector("p");
+  const state=dashboard.querySelector(".admin-health-overall-status");
+  if(heading)heading.textContent=summary.status==="bad"?"El sistema necesita atención":summary.status==="warn"?"Hay aspectos para revisar":"Estado operativo correcto";
+  if(detail)detail.textContent=summary.failures+" fallos entre apartados y comprobaciones · "+summary.warnings+" advertencias · "+summary.pendingEvents+" eventos pendientes";
+  if(state){state.dataset.state=summary.status;state.textContent=summary.label;}
+  return summary;
+}
 function percentile(values, fraction) {
   if (!values.length) return null;
   const sorted = [...values].sort((a,b)=>a-b);
