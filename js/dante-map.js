@@ -274,11 +274,12 @@
     addRoutePreview(id, legs) {
       this.removeRoute(id);
       const colors = ['#eab308', '#166534'];
+      const legOffset = Math.max(0,Number(options.legOffset)||0);
       const childIds = [];
       (legs || []).forEach((leg, index) => {
         if (!leg?.geometry || geoCoordinates(leg.geometry).length < 2) return;
         const childId = id + '-leg-' + index;
-        this.addRoute(childId, leg.geometry, {color:colors[index] || '#168447',weight:6,opacity:.92});
+        this.addRoute(childId, leg.geometry, {color:colors[index+legOffset] || '#168447',weight:6,opacity:.92});
         childIds.push(childId);
       });
       const handle = {remove:() => childIds.forEach(childId => this.removeRoute(childId))};
@@ -561,7 +562,7 @@
         {base:'#16a34a',highlight:'#4ade80'}
       ];
       const routeLayers = validLegs.map((leg,index) => {
-        const colors = palette[index] || palette[1];
+        const colors = palette[index + Math.max(0,Number(options.legOffset)||0)] || palette[1];
         const sourceId = 'dante-route-' + String(id).replace(/[^a-z0-9_-]/gi, '-') + '-leg-' + index;
         const baseLayerId = sourceId + '-base';
         const glowLayerId = sourceId + '-glow';
