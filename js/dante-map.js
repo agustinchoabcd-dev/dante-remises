@@ -681,7 +681,7 @@
           lastFrameAt = now;
           const duration = legDurations[currentLeg] || referenceDuration;
           const progress = Math.max(0,Math.min(1,(now-startedAt)/duration));
-          const colors = palette[currentLeg] || palette[1];
+          const colors = palette[currentLeg + Math.max(0,Number(options.legOffset)||0)] || palette[1];
           routeLayers[currentLeg]?.setGradient(
             buildMovingGradient(progress,colors.base,colors.highlight),
             movingGradientColorAt(progress,colors.base,colors.highlight)
