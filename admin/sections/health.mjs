@@ -12,7 +12,7 @@ function refreshReportSnapshot(content) {
   try {
     const report=JSON.parse(field.value);
     report.capturedAt=new Date().toISOString();
-    report.performance=performanceMonitor.summary();
+    report.performance=performanceMonitor.summary().filter(item=>!String(item.name||'').startsWith('gps.'));
     report.performanceRecords=performanceMonitor.records;
     report.gpsQuality=summarizeGpsMeasurements(performanceMonitor.records,report.sections?.["fleet-gps"]?.data?.gps);
     report.checks=getLatestLocalChecks();
@@ -23,7 +23,7 @@ function refreshReportSnapshot(content) {
       syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt
     });
     report.diagnosticsSession={sessionId:diagnostics.sessionId,startedAt:diagnostics.startedAt,pendingCount:diagnostics.pendingCount,syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt};
-    if(report.sections)report.summary=summarizeHealthReports(report.sections);
+    if(report.sections)report.summary=summarizeHealthReports(report.sections,report.checks);
     field.value=JSON.stringify(report,null,2);
     return field.value;
   } catch { return field.value; }
@@ -195,7 +195,7 @@ export function mount({ renderAdminOperationalHealth, root }) {
           report.performance = performanceMonitor.summary();
           report.performanceRecords = performanceMonitor.records;
           report.gpsQuality = summarizeGpsMeasurements(performanceMonitor.records,report.sections?.["fleet-gps"]?.data?.gps);
-          report.summary = summarizeHealthReports(report.sections||{});
+          report.summary = summarizeHealthReports(report.sections||{},report.checks||[]);
           report.diagnosticsSession = {sessionId:diagnostics.sessionId,startedAt:diagnostics.startedAt,pendingCount:diagnostics.pendingCount,syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt};
           if (reportField) reportField.value = JSON.stringify(report, null, 2);
         } catch {}
