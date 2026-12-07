@@ -8,7 +8,9 @@ test("health summary ignores intentional local GPS inactivity but preserves actu
     firebase:{status:"good",data:{diagnosticsSync:{pendingEvents:0}}},
     errors:{status:"bad",summary:"Error de red"}
   };
-  assert.deepEqual(summarizeHealthReports(reports),{status:"bad",label:"Error",failures:1,warnings:0,pendingEvents:0,sections:3,countScope:"sections"});
+  const summary=summarizeHealthReports(reports);
+  assert.equal(summary.status,"bad");assert.equal(summary.failures,1);assert.equal(summary.warnings,0);
+  assert.equal(summary.sectionFailures,1);assert.equal(summary.checkFailures,0);assert.equal(summary.countScope,"sections_and_checks");
 });
 test("health summary warns on pending telemetry without inventing a system outage",()=>{
   const summary=summarizeHealthReports({firebase:{status:"good",data:{diagnosticsSync:{pendingEvents:171}}}});
@@ -109,22 +111,22 @@ test("health summary counts section states, not raw console log entries",()=>{
   assert.equal(summary.countScope,"sections");
 });
 
-test("manual GPS acquisition waits for the best fix and ends once precision is at most 25 metres",async()=>{
- let success,watchCleared=null;
- const promise=acquireBestGpsFix({
-  watchPositionImpl:(onPosition)=>{success=onPosition;return "watch-1";},
-  clearWatchImpl:id=>{watchCleared=id;},
-  timeoutMs:1000,
-  setTimer:()=>99,
-  clearTimer:()=>{}
+test("manual GPS acquisition retries independent precise fixes and stops at 25 metres",async()=>{
+ let attempts=0,options=[];
+ const result=await acquireBestGpsFix({
+  getCurrentPositionImpl:(success,error,nextOptions)=>{
+   attempts++;options.push(nextOptions);
+   success({timestamp:1000+attempts,coords:{accuracy:attempts===1?180:15}});
+  },
+  attempts:3,attemptTimeoutMs:1000
  });
- success({timestamp:1000,coords:{accuracy:100}});
- success({timestamp:2000,coords:{accuracy:15}});
- const result=await promise;
+ assert.equal(attempts,2);
  assert.equal(result.position.coords.accuracy,15);
  assert.equal(result.sampleCount,2);
+ assert.equal(result.attemptCount,2);
  assert.equal(result.targetAccuracyReached,true);
- assert.equal(watchCleared,"watch-1");
+ assert.equal(options[0].enableHighAccuracy,true);
+ assert.equal(options[0].enableLocationFallback,false);
 });
 
 test("GPS summary includes the number of samples and whether the precision target was reached",()=>{
@@ -134,7 +136,7 @@ test("GPS summary includes the number of samples and whether the precision targe
 });
 
 test("refreshing a health export synchronizes the diagnostic queue and error window",()=>{
- const report={sections:{
+ const report={checks:[{label:"Cola de diagnósticos",status:"warn",detail:"stale"}],sections:{
   firebase:{data:{diagnosticsSync:{pendingEvents:1,status:"ok"}}},
   errors:{status:"warn",summary:"stale",data:{retainedErrorAndWarningEvents:333,eventWindow:{retainedEvents:500,capacity:500,firstSequence:1,lastSequence:500},diagnosticQueue:{pending:23,status:"ok",lastError:""}}}
  }};
@@ -147,4 +149,38 @@ test("refreshing a health export synchronizes the diagnostic queue and error win
  assert.equal(report.sections.errors.data.eventWindow.lastSequence,901);
  assert.equal(report.diagnosticErrors.total,1);
  assert.equal(report.recentDiagnosticEvents.length,1);
+ assert.equal(report.checks[0].status,"good");
+ assert.match(report.checks[0].detail,/1 eventos pendientes/);
+});
+
+test("global health summary includes failed local checks and ignores one event after successful sync",()=>{
+ const reports={firebase:{status:"good",data:{diagnosticsSync:{pendingEvents:1,status:"ok"}}}};
+ const summary=summarizeHealthReports(reports,[{label:"Prueba GPS real",status:"bad",detail:"±200 m"}]);
+ assert.equal(summary.status,"bad");
+ assert.equal(summary.failures,1);
+ assert.equal(summary.checkFailures,1);
+ assert.equal(summary.pendingWarning,false);
+});
+test("global health summary does not warn for intentional inactivity or registered notifications",()=>{
+ const reports={
+  "fleet-gps":{status:"warn",summary:"GPS de este dispositivo: Inactivo en este dispositivo"},
+  notifications:{status:"good"},
+  performance:{status:"good"},
+  firebase:{status:"good",data:{diagnosticsSync:{pendingEvents:1,status:"ok"}}}
+ };
+ const summary=summarizeHealthReports(reports,[]);
+ assert.equal(summary.status,"good");
+ assert.equal(summary.warnings,0);
+ assert.equal(summary.pendingWarning,false);
+});
+test("manual GPS acquisition keeps the best poor fix but reports the failed precision target",async()=>{
+ let attempts=0;
+ const result=await acquireBestGpsFix({
+  getCurrentPositionImpl:(success)=>{attempts++;success({timestamp:2000+attempts,coords:{accuracy:attempts===1?220:150}})},
+  attempts:3,attemptTimeoutMs:1000
+ });
+ assert.equal(result.sampleCount,3);
+ assert.equal(result.attemptCount,3);
+ assert.equal(result.position.coords.accuracy,150);
+ assert.equal(result.targetAccuracyReached,false);
 });
