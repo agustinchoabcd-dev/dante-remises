@@ -116,7 +116,7 @@ test("driver request cards show both road distances in kilometres", async () => 
   const homeState = await readFile(new URL("./driver-home-state.mjs", import.meta.url), "utf8");
   assert.match(homeState, /export function formatDriverCardDistance\(meters\)/);
   assert.match(html, /formatDriverCardDistance\(routeDistances\.pickupMeters\)/);
-  assert.match(html, /formatDriverCardDistance\(routeDistances\.destinationMeters\)/);
+  assert.match(html, /formatDriverCardDistance\(destinationMeters\)/);
   assert.match(html, /formatDriverCardDistance\(distances\.pickupMeters\)/);
   assert.match(html, /formatDriverCardDistance\(distances\.destinationMeters\)/);
 });
@@ -134,7 +134,8 @@ test("driver request cards use structured places and separate road-leg distances
   assert.match(html, /data-driver-distance-kind="pickup"/);
   assert.match(html, /data-driver-distance-kind="destination"/);
   assert.match(html, /function driverHomeRequestRoutePoints\(trip,location=latestDriverLocation\)/);
-  assert.match(html, /\.\.\.stops,trip\.destination/);
+  assert.match(homeState, /\.\.\.stops, trip\?\.destination/);
+  assert.match(html, /getDriverHomeRequestRoutePoints\(trip,location\)/);
   assert.match(html, /getDrivingRoute\(points,\{steps:true\}\)/);
 });
 
@@ -167,8 +168,8 @@ test("Mapbox preview animates all route legs and active navigation follows GPS p
   ]);
   assert.match(map, /addRoutePreview\(id, legs, options = \{\}\)/);
   assert.match(map, /const validLegs = \(legs \|\| \[\]\)\.filter\(leg => leg\?\.geometry && geoCoordinates\(leg\.geometry\)\.length > 1\)/);
-  assert.match(map, /palette\[currentLeg\] \|\| palette\[1\]/);
-  assert.match(map, /const colors = palette\[index\] \|\| palette\[1\]/);
+  assert.match(map, /palette\[currentLeg \+ Math\.max\(0,Number\(options\.legOffset\)\|\|0\)\] \|\| palette\[1\]/);
+  assert.match(map, /const colors = palette\[index \+ Math\.max\(0,Number\(options\.legOffset\)\|\|0\)\] \|\| palette\[1\]/);
   assert.match(map, /buildMovingGradient\(progress,colors\.base,colors\.highlight\)/);
   assert.doesNotMatch(map, /arrowPath\?\.setAttribute\('fill'/);
   assert.match(map, /width="42" height="42"/);
@@ -221,7 +222,7 @@ test("preview splits a complete route into ordered legs and replaces provider le
   assert.deepEqual(Array.from(normalized.legs[1].geometry.coordinates.at(-1)),[0.02,0.01]);
 });
 
-test("driver GPS uses a bounded high-accuracy watch with native fallback and precise Android location", () => {
+test("driver GPS uses a bounded high-accuracy watch without coarse provider fallback", () => {
   assert.match(nativeBridge,/interval:\s*options\.interval\s*\?\?\s*2000/);
   assert.match(nativeBridge,/minimumUpdateInterval:\s*options\.minimumUpdateInterval\s*\?\?\s*1500/);
   assert.match(nativeBridge,/maximumAge:\s*options\.maximumAge\s*\?\?\s*5000/);
@@ -232,12 +233,13 @@ test("driver GPS uses a bounded high-accuracy watch with native fallback and pre
   assert.match(precisePermission,/return requested\.location === "granted"/);
   assert.doesNotMatch(precisePermission,/coarseLocation/);
   assert.match(html,/requestPreciseLocationPermission\(\)/);
-  assert.match(html,/maximumAge:0,timeout:30000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:true/);
+  assert.match(html,/maximumAge:0,timeout:60000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:false/);
+  assert.match(nativeBridge,/enableLocationFallback: options\.enableLocationFallback \?\? true/);
   assert.match(html,/activeNavigation\?2000:4000/);
 });
 
 test("stage-one preview refreshes with smaller GPS movement and keeps its micropause", () => {
-  assert.match(html,/driverHomeDistanceMeters\(driverHomePendingRouteLastLocation,latestDriverLocation\)>25/);
+  assert.match(html,/driverHomeDistanceMeters\(driverHomePendingRouteLastLocation,routeLocation\)>25/);
   assert.match(html,/now-driverHomePendingRouteLastAttemptAt<10000/);
   assert.match(html,/durationMs:2600,pauseMs:240/);
 });
