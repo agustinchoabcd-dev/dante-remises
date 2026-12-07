@@ -108,7 +108,7 @@ test("health summary counts section states, not raw console log entries",()=>{
   const summary=summarizeHealthReports({errors:{status:"warn",data:{retainedErrorAndWarningEvents:418}}});
   assert.equal(summary.failures,0);
   assert.equal(summary.warnings,1);
-  assert.equal(summary.countScope,"sections");
+  assert.equal(summary.countScope,"sections_and_checks");
 });
 
 test("manual GPS acquisition retries independent precise fixes and stops at 25 metres",async()=>{
