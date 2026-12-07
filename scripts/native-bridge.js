@@ -28,7 +28,8 @@ export function getCurrentPosition(success, error, options = {}) {
   Geolocation.getCurrentPosition({
     enableHighAccuracy: options.enableHighAccuracy ?? true,
     timeout: options.timeout ?? 20000,
-    maximumAge: options.maximumAge ?? 0
+    maximumAge: options.maximumAge ?? 0,
+    enableLocationFallback: options.enableLocationFallback ?? true
   }).then(success).catch(error);
 }
 
