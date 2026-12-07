@@ -24,6 +24,8 @@ function refreshReportSnapshot(content) {
     });
     report.diagnosticsSession={sessionId:diagnostics.sessionId,startedAt:diagnostics.startedAt,pendingCount:diagnostics.pendingCount,syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt};
     if(report.sections)report.summary=summarizeHealthReports(report.sections,report.checks);
+    setLatestLocalChecks(report.checks);
+    refreshHealthSummary(content,report.checks);
     field.value=JSON.stringify(report,null,2);
     return field.value;
   } catch { return field.value; }
