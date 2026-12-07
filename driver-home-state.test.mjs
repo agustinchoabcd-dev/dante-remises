@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getDriverHomeStatus, shouldRegisterDriverPresence, shouldExpandDriverCurtain, nextDriverHomeMessage, formatDriverTripPlace, formatDriverCardDistance, getDriverRequestRouteDistances, validateDriverLocationFix } from "./driver-home-state.mjs";
+import { getDriverHomeStatus, shouldRegisterDriverPresence, shouldExpandDriverCurtain, nextDriverHomeMessage, formatDriverTripPlace, formatDriverCardDistance, getDriverRequestRouteDistances, getDriverHomeRequestRoutePoints, getDriverHomeRequestRoutePlan, validateDriverLocationFix } from "./driver-home-state.mjs";
 test("driver home status maps the requested states",()=>{
  assert.deepEqual(getDriverHomeStatus({online:false,status:"libre"}),{label:"Desconectado",tone:"red",badge:""});
  assert.deepEqual(getDriverHomeStatus({online:true,status:"libre"}),{label:"Conectado",tone:"green",badge:""});
@@ -84,4 +84,23 @@ test("driver GPS rejects medium precision fixes above the 25 metre operational t
  const now=1_800_000_000_000;
  assert.equal(validateDriverLocationFix({timestamp:now,coords:{latitude:-32,longitude:-64,accuracy:25}},{now}).accepted,true);
  assert.equal(validateDriverLocationFix({timestamp:now,coords:{latitude:-32,longitude:-64,accuracy:26}},{now}).reason,"poor_accuracy");
+});
+
+test("pending trip route remains drawable without a current GPS fix",()=>{
+ const trip={origin:{lat:-32.07,lon:-64.53},stops:[{lat:-32.071,lon:-64.531}],destination:{lat:-32.08,lon:-64.54}};
+ const plan=getDriverHomeRequestRoutePlan(trip,null);
+ assert.deepEqual(plan.points,[trip.origin,...trip.stops,trip.destination]);
+ assert.equal(plan.hasDriverLeg,false);
+ assert.equal(plan.legOffset,1);
+ assert.equal(plan.expectedLegs,2);
+});
+test("pending trip route prepends the driver only when a fresh GPS point exists",()=>{
+ const trip={origin:{lat:-32.07,lon:-64.53},destination:{lat:-32.08,lon:-64.54}};
+ const driver={lat:-32.06,lon:-64.52};
+ const plan=getDriverHomeRequestRoutePlan(trip,driver);
+ assert.deepEqual(plan.points,[driver,trip.origin,trip.destination]);
+ assert.equal(plan.hasDriverLeg,true);
+ assert.equal(plan.legOffset,0);
+ assert.equal(plan.expectedLegs,2);
+ assert.deepEqual(getDriverHomeRequestRoutePoints(trip,null),[trip.origin,trip.destination]);
 });
