@@ -1,4 +1,4 @@
-import { enhanceAdminHealth, renderChecks, runLocalChecks, summarizeGpsMeasurements, setLatestLocalChecks, getLatestLocalChecks, summarizeHealthReports, refreshDiagnosticReportData, getLatestLocalChecksCapturedAt } from "../health-dashboard.mjs";
+import { enhanceAdminHealth, renderChecks, runLocalChecks, summarizeGpsMeasurements, setLatestLocalChecks, getLatestLocalChecks, summarizeHealthReports, refreshDiagnosticReportData, refreshHealthSummary, getLatestLocalChecksCapturedAt } from "../health-dashboard.mjs";
 import { performanceMonitor } from "../../perf-monitor.mjs";
 import { diagnostics } from "../../diagnostics-monitor.mjs";
 import { uploadReportToDropbox, completeDropboxAuthorization } from "../dropbox-report-upload.mjs";
@@ -192,10 +192,12 @@ export function mount({ renderAdminOperationalHealth, root }) {
             events:diagnostics.snapshot(),capacity:diagnostics.maxEvents,pendingCount:diagnostics.pendingCount,
             syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt
           });
-          report.performance = performanceMonitor.summary();
+          report.performance = performanceMonitor.summary().filter(item=>!String(item.name||'').startsWith('gps.'));
           report.performanceRecords = performanceMonitor.records;
           report.gpsQuality = summarizeGpsMeasurements(performanceMonitor.records,report.sections?.["fleet-gps"]?.data?.gps);
           report.summary = summarizeHealthReports(report.sections||{},report.checks||[]);
+          setLatestLocalChecks(report.checks||[]);
+          refreshHealthSummary(content,report.checks||[]);
           report.diagnosticsSession = {sessionId:diagnostics.sessionId,startedAt:diagnostics.startedAt,pendingCount:diagnostics.pendingCount,syncStatus:diagnostics.syncStatus,syncError:diagnostics.syncError,lastUploadAt:diagnostics.lastUploadAt,lastAttempt:diagnostics.lastAttempt};
           if (reportField) reportField.value = JSON.stringify(report, null, 2);
         } catch {}
