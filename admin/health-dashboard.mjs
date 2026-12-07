@@ -77,7 +77,7 @@ export function summarizeGpsMeasurements(records = [], currentTracking = null) {
     latestManualDiagnostic:latest?{
       accuracyMeters:Number.isFinite(manualAccuracy)&&manualAccuracy>0?Number(manualAccuracy.toFixed(1)):null,
       quality:manualQuality,status:manualStatus,durationMs:Number.isFinite(latest.durationMs)?Number(latest.durationMs.toFixed(1)):null,
-      ageMs:Number.isFinite(Number(latest.details?.ageMs))?Number(latest.details.ageMs):null,sampleCount:Number.isFinite(Number(latest.details?.sampleCount))?Number(latest.details.sampleCount):null,attemptCount:Number.isFinite(Number(latest.details?.attemptCount))?Number(latest.details.attemptCount):null,targetAccuracyReached:Number(latest.details?.targetAccuracyReached)===1,failed:manualFailed
+      ageMs:Number.isFinite(Number(latest.details?.ageMs))?Number(latest.details.ageMs):null,sampleCount:Number.isFinite(Number(latest.details?.sampleCount))?Number(latest.details.sampleCount):null,attemptCount:Number.isFinite(Number(latest.details?.attemptCount))?Number(latest.details.attemptCount):null,errorCode:Number.isFinite(Number(latest.details?.lastErrorCode??latest.details?.errorCode))?Number(latest.details?.lastErrorCode??latest.details?.errorCode):null,targetAccuracyReached:Number(latest.details?.targetAccuracyReached)===1,failed:manualFailed
     }:null,
     trackingState:tracking
   };
