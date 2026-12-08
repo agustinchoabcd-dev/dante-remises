@@ -38,6 +38,10 @@ export async function requestPreciseLocationPermission() {
   return !!geolocation();
 }
 
+export async function getLocationDiagnostics() {
+  return { native: false, gpsProviderEnabled: null, hasGpsHardware: null };
+}
+
 
 // La versión web no dispone de permisos ni alertas push nativas.
 export async function requestTripNotificationPermission() { return { granted: false }; }
