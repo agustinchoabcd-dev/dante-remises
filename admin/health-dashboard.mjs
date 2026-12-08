@@ -1,6 +1,6 @@
 import { performanceMonitor } from "../perf-monitor.mjs";
 import { diagnostics } from "../diagnostics-monitor.mjs";
-import { getCurrentPosition, isGeolocationAvailable, requestPreciseLocationPermission } from "../native-bridge.js";
+import { getCurrentPosition, getLocationDiagnostics, isGeolocationAvailable, requestPreciseLocationPermission } from "../native-bridge.js";
 
 const STATUS_LABELS = Object.freeze({good:"Correcto",warn:"Revisar",bad:"Error"});
 let latestLocalChecks = [];
@@ -290,6 +290,10 @@ export async function acquireBestGpsFix({
       });
       if(!position?.coords)continue;
       sampleCount++;
+      if(position.provider && position.provider !== "gps") {
+        lastError={code:"NON_GNSS_PROVIDER",name:"LocationProviderError",message:"El proveedor devolvió una ubicación que no procede del GPS GNSS."};
+        continue;
+      }
       const timestamp=Number(position.timestamp);
       const ageMs=Number(nowImpl())-timestamp;
       if(!Number.isFinite(timestamp)||!Number.isFinite(ageMs)||ageMs < -5_000||ageMs > maxAge){
@@ -331,6 +335,19 @@ export async function runLocalChecks(doc,content) {
   try { permission=(await nav.permissions?.query?.({name:"geolocation"}))?.state||"unknown"; } catch {}
   checks.push({label:"Estado web del permiso de ubicación",status:permission==="denied"?"bad":permission==="granted"?"good":"neutral",detail:permission==="prompt"?"Android/WebView informa “prompt”. No equivale a una denegación; esta consulta solo lee el estado web.": "Estado informado por Android/WebView: "+permission+"."});
   const gpsStarted=performance.now();
+  let locationDiagnostics=null;
+  try {
+    locationDiagnostics=await getLocationDiagnostics();
+    if(locationDiagnostics?.native===true) {
+      const gpsReady=locationDiagnostics.hasGpsHardware===true&&locationDiagnostics.gpsProviderEnabled===true&&locationDiagnostics.finePermission===true;
+      const providerDetail="GNSS: "+(locationDiagnostics.hasGpsHardware?"hardware presente":"hardware no detectado")+" · proveedor GPS: "+(locationDiagnostics.gpsProviderEnabled?"activado":"desactivado")+" · permiso preciso: "+(locationDiagnostics.finePermission?"concedido":"no concedido")+" · proveedor de red: "+(locationDiagnostics.networkProviderEnabled?"disponible":"no disponible");
+      checks.push({label:"Proveedor GPS GNSS del dispositivo",status:gpsReady?"good":"bad",detail:providerDetail});
+    } else {
+      checks.push({label:"Proveedor GPS GNSS del dispositivo",status:"neutral",detail:"La plataforma web no expone el estado del proveedor GNSS nativo."});
+    }
+  } catch(error) {
+    checks.push({label:"Proveedor GPS GNSS del dispositivo",status:"warn",detail:"No se pudo consultar el estado nativo del GPS: "+String(error?.message||error).slice(0,120)});
+  }
   try {
     const permitted=await requestPreciseLocationPermission();
     checks.push({label:"Permiso nativo de ubicación precisa",status:permitted?"good":"warn",detail:permitted?"Capacitor confirmó el permiso de ubicación precisa.":"Capacitor no confirmó el permiso de ubicación precisa."});
@@ -339,9 +356,9 @@ export async function runLocalChecks(doc,content) {
       checks.push({label:"Prueba GPS real",status:"warn",detail:"No se obtuvo permiso de ubicación precisa. No se obtuvo ni guardó una posición."});
     }
     else {
-      const acquisition=await acquireBestGpsFix({targetAccuracyMeters:25,attempts:2,attemptTimeoutMs:20_000,enableLocationFallback:true,maxFixAgeMs:10_000});
+      const acquisition=await acquireBestGpsFix({targetAccuracyMeters:25,attempts:1,attemptTimeoutMs:60_000,enableLocationFallback:false,maxFixAgeMs:5_000});
       const position=acquisition.position;
-      const accuracy=Number(position?.coords?.accuracy);
+      const accuracy=Number(position?.coords?.accuracy);\n      if(locationDiagnostics?.native===true&&position?.provider!=="gps") throw Object.assign(new Error("El dispositivo no devolvió una posición del proveedor GPS GNSS."),{code:"NON_GNSS_PROVIDER"});
       const ageMs=Math.max(0,Date.now()-Number(position?.timestamp||Date.now()));
       const elapsedMs=Math.max(0,performance.now()-gpsStarted);
       if(!Number.isFinite(accuracy)||accuracy<=0) {
@@ -350,9 +367,9 @@ export async function runLocalChecks(doc,content) {
       }
       else {
         performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{accuracyMeters:accuracy,ageMs,failed:0,sampleCount:acquisition.sampleCount,attemptCount:acquisition.attemptCount,targetAccuracyReached:acquisition.targetAccuracyReached?1:0,lastErrorCode:Number(String(acquisition.lastError?.code||"").match(/(\d{4})$/)?.[1])||0});
-        const quality=accuracy<=25?"Alta":accuracy<=75?"Media":"Baja";
+        const quality=accuracy<=25?"Alta":"Inaceptable";
         const providerNote=acquisition.lastError?" · último error del proveedor "+(acquisition.lastError.code||acquisition.lastError.name||"")+(acquisition.lastError.message?": "+acquisition.lastError.message:""):"";
-        checks.push({label:"Prueba GPS real",status:accuracy<=25?"good":accuracy<=75?"warn":"bad",detail:"Mejor precisión obtenida ±"+Math.round(accuracy)+" m ("+quality+") · "+acquisition.sampleCount+" muestras ("+acquisition.freshSampleCount+" recientes, "+acquisition.staleSampleCount+" descartadas por antigüedad) en "+acquisition.attemptCount+" intentos · "+(acquisition.targetAccuracyReached?"objetivo ≤25 m alcanzado":"no se alcanzó el objetivo ≤25 m")+" · "+Math.round(elapsedMs)+" ms · antigüedad "+Math.round(ageMs)+" ms"+providerNote+". Coordenadas no guardadas."});
+        checks.push({label:"Prueba GPS real",status:accuracy<=25?"good":"bad",detail:"Mejor precisión obtenida ±"+Math.round(accuracy)+" m ("+quality+") · "+acquisition.sampleCount+" muestras ("+acquisition.freshSampleCount+" recientes, "+acquisition.staleSampleCount+" descartadas por antigüedad) en "+acquisition.attemptCount+" intentos · "+(acquisition.targetAccuracyReached?"objetivo ≤25 m alcanzado":"no se alcanzó el objetivo ≤25 m")+" · "+Math.round(elapsedMs)+" ms · antigüedad "+Math.round(ageMs)+" ms · proveedor "+(position.provider||"navegador")+providerNote+". Coordenadas no guardadas."});
       }
     }
   } catch(error) {
