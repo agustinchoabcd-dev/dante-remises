@@ -2182,14 +2182,19 @@ async function startDriverGps(){
    perf.mark('gps.permission.unavailable');
    return;
   }
-  const watchOptions={enableHighAccuracy:true,maximumAge:0,timeout:60000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:true};
+  const watchOptions={enableHighAccuracy:true,maximumAge:0,timeout:60000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:false};
   let watchId=null;const gpsAcquisitionStartedAt=performance.now();let firstGpsFixRecorded=false;
   const onPosition=async pos=>{
    if(watchId===null||driverWatchId!==watchId||gpsGeneration!==driverGpsGeneration||currentUser?.uid!==gpsUid||currentRole?.role!==gpsRole||(['driver','admin'].includes(gpsRole)&&!driverWantsOnline&&!activeTripId))return;
    const now=Date.now();
+   if(isNativePlatform()&&pos?.provider!=="gps"){
+    perf.mark('gps.fix.rejected',{provider:String(pos?.provider||'unknown'),reasonCode:5});
+    if(byId('driverGpsStatus'))byId('driverGpsStatus').textContent='Ubicación descartada: no proviene del receptor GPS/GNSS del dispositivo.';
+    return;
+   }
    const validated=validateDriverLocationFix(pos,{previous:latestDriverLocation,now,maxAccuracyMeters:25,maxAgeMs:30_000,maxSpeedMetersPerSecond:70});
    if(!validated.accepted){
-    perf.mark('gps.fix.rejected',{accuracyMeters:validated.accuracyMeters??0,ageMs:validated.ageMs??0,reasonCode:validated.reason==='poor_accuracy'?1:validated.reason==='stale_fix'?2:validated.reason==='implausible_jump'?3:4});
+    perf.mark('gps.fix.rejected',{accuracyMeters:validated.accuracyMeters??0,ageMs:validated.ageMs??0,provider:pos?.provider||'browser',reasonCode:validated.reason==='poor_accuracy'?1:validated.reason==='stale_fix'?2:validated.reason==='implausible_jump'?3:4});
     if(byId('driverGpsStatus')){
      byId('driverGpsStatus').textContent=validated.reason==='poor_accuracy'
       ?'GPS buscando precisión · señal actual ±'+Math.round(validated.accuracyMeters||0)+' m'
@@ -2200,7 +2205,7 @@ async function startDriverGps(){
    const loc=validated.location;
    driverGpsRetryAttempts=0;
    if(driverGpsRetryTimer!==null){window.clearTimeout(driverGpsRetryTimer);driverGpsRetryTimer=null}
-   if(!firstGpsFixRecorded){firstGpsFixRecorded=true;perf.record('gps.fix.first',gpsAcquisitionStartedAt,performance.now(),{accuracyMeters:loc.accuracy,ageMs:validated.ageMs});}perf.mark('gps.fix.accepted',{accuracyMeters:loc.accuracy,ageMs:validated.ageMs});
+   if(!firstGpsFixRecorded){firstGpsFixRecorded=true;perf.record('gps.fix.first',gpsAcquisitionStartedAt,performance.now(),{accuracyMeters:loc.accuracy,ageMs:validated.ageMs,provider:pos?.provider||'browser'});}perf.mark('gps.fix.accepted',{accuracyMeters:loc.accuracy,ageMs:validated.ageMs,provider:pos?.provider||'browser'});
    if(byId('driverGpsStatus'))byId('driverGpsStatus').textContent='GPS activo · precisión ±'+loc.accuracy+' m';
    const carId=currentDriverCarId(),car=cars[carId];
    updateDriverHomeLocation(loc);
@@ -2254,6 +2259,12 @@ async function startDriverGps(){
    if(byId('driverGpsStatus')){
     byId('driverGpsStatus').textContent=permissionDenied
      ?'Permiso de ubicación precisa denegado. Habilitalo en Ajustes de Android.'
+     :gpsProviderDisabled
+      ?'El GPS del dispositivo está desactivado. Activá la ubicación GPS en Ajustes de Android.'
+      :gpsHardwareUnavailable
+       ?'Este dispositivo no informa un receptor GPS/GNSS disponible.'
+       :gpsFixTimedOut
+        ?'No se obtuvo fijación GPS/GNSS. Salí al aire libre con vista despejada del cielo y esperá la señal.'
      :servicesDisabled
       ?'Activá la ubicación del dispositivo y volvé a intentar.'
        :timedOut
@@ -2271,7 +2282,7 @@ async function startDriverGps(){
    return;
   }
   driverLocationWriteAt=0;
-  perf.mark('gps.watch.started',{intervalMs:watchOptions.interval,maximumAgeMs:watchOptions.maximumAge});
+  perf.mark('gps.watch.started',{intervalMs:watchOptions.interval,maximumAgeMs:watchOptions.maximumAge,provider:isNativePlatform()?'gps':'browser'});
  }catch(error){
   driverWatchId=null;
   perf.mark('gps.watch.start.error',{});
