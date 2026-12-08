@@ -213,3 +213,13 @@ test("manual GPS acquisition fails explicitly when the provider returns only sta
   error=>error.code==="STALE_POSITION"&&error.staleSampleCount===2&&error.sampleCount===2
  );
 });
+
+test("manual GPS acquisition rejects approximate network-provider fixes on Android",async()=>{
+ await assert.rejects(
+  acquireBestGpsFix({
+   getCurrentPositionImpl:success=>success({provider:"network",timestamp:10_000,coords:{accuracy:8}}),
+   attempts:1,attemptTimeoutMs:1000,nowImpl:()=>10_000
+  }),
+  error=>error.code==="NON_GNSS_PROVIDER"&&error.sampleCount===1
+ );
+});
