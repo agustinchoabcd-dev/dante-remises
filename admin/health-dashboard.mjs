@@ -76,7 +76,7 @@ export function summarizeGpsMeasurements(records = [], currentTracking = null) {
     manualDiagnosticCount:manual.length,
     latestManualDiagnostic:latest?{
       accuracyMeters:Number.isFinite(manualAccuracy)&&manualAccuracy>0?Number(manualAccuracy.toFixed(1)):null,
-      quality:manualQuality,status:manualStatus,durationMs:Number.isFinite(latest.durationMs)?Number(latest.durationMs.toFixed(1)):null,
+      quality:manualQuality,status:manualStatus,provider:String(latest.details?.provider||"unknown"),durationMs:Number.isFinite(latest.durationMs)?Number(latest.durationMs.toFixed(1)):null,
       ageMs:Number.isFinite(Number(latest.details?.ageMs))?Number(latest.details.ageMs):null,sampleCount:Number.isFinite(Number(latest.details?.sampleCount))?Number(latest.details.sampleCount):null,freshSampleCount:Number.isFinite(Number(latest.details?.freshSampleCount))?Number(latest.details.freshSampleCount):null,staleSampleCount:Number.isFinite(Number(latest.details?.staleSampleCount))?Number(latest.details.staleSampleCount):0,attemptCount:Number.isFinite(Number(latest.details?.attemptCount))?Number(latest.details.attemptCount):null,errorCode:Number.isFinite(Number(latest.details?.lastErrorCode??latest.details?.errorCode))?Number(latest.details?.lastErrorCode??latest.details?.errorCode):null,targetAccuracyReached:Number(latest.details?.targetAccuracyReached)===1,failed:manualFailed
     }:null,
     trackingState:tracking
@@ -346,11 +346,11 @@ export async function runLocalChecks(doc,content) {
       checks.push({label:"Proveedor GPS GNSS del dispositivo",status:"neutral",detail:"La plataforma web no expone el estado del proveedor GNSS nativo."});
     }
   } catch(error) {
-    checks.push({label:"Proveedor GPS GNSS del dispositivo",status:"warn",detail:"No se pudo consultar el estado nativo del GPS: "+String(error?.message||error).slice(0,120)});
+    checks.push({label:"Proveedor GPS GNSS del dispositivo",status:"bad",detail:"No se pudo consultar el estado nativo del GPS: "+String(error?.message||error).slice(0,120)});
   }
   try {
     const permitted=await requestPreciseLocationPermission();
-    checks.push({label:"Permiso nativo de ubicación precisa",status:permitted?"good":"warn",detail:permitted?"Capacitor confirmó el permiso de ubicación precisa.":"Capacitor no confirmó el permiso de ubicación precisa."});
+    checks.push({label:"Permiso nativo de ubicación precisa",status:permitted?"good":"bad",detail:permitted?"Capacitor confirmó el permiso de ubicación precisa.":"Capacitor no confirmó el permiso de ubicación precisa."});
     if(!permitted) {
       performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{failed:1});
       checks.push({label:"Prueba GPS real",status:"bad",detail:"No se obtuvo permiso de ubicación precisa. No se obtuvo ni guardó una posición."});
@@ -375,7 +375,7 @@ export async function runLocalChecks(doc,content) {
         checks.push({label:"Prueba GPS real",status:"warn",detail:"El proveedor no informó una precisión válida."});
       }
       else {
-        performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{accuracyMeters:accuracy,ageMs,failed:0,sampleCount:acquisition.sampleCount,attemptCount:acquisition.attemptCount,targetAccuracyReached:acquisition.targetAccuracyReached?1:0,lastErrorCode:Number(String(acquisition.lastError?.code||"").match(/(\d{4})$/)?.[1])||0});
+        performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{accuracyMeters:accuracy,ageMs,provider:position.provider||"browser",failed:0,sampleCount:acquisition.sampleCount,attemptCount:acquisition.attemptCount,targetAccuracyReached:acquisition.targetAccuracyReached?1:0,lastErrorCode:Number(String(acquisition.lastError?.code||"").match(/(\d{4})$/)?.[1])||0});
         const quality=accuracy<=25?"Alta":"Inaceptable";
         const providerNote=acquisition.lastError?" · último error del proveedor "+(acquisition.lastError.code||acquisition.lastError.name||"")+(acquisition.lastError.message?": "+acquisition.lastError.message:""):"";
         checks.push({label:"Prueba GPS real",status:accuracy<=25?"good":"bad",detail:"Mejor precisión obtenida ±"+Math.round(accuracy)+" m ("+quality+") · "+acquisition.sampleCount+" muestras ("+acquisition.freshSampleCount+" recientes, "+acquisition.staleSampleCount+" descartadas por antigüedad) en "+acquisition.attemptCount+" intentos · "+(acquisition.targetAccuracyReached?"objetivo ≤25 m alcanzado":"no se alcanzó el objetivo ≤25 m")+" · "+Math.round(elapsedMs)+" ms · antigüedad "+Math.round(ageMs)+" ms · proveedor "+(position.provider||"navegador")+providerNote+". Coordenadas no guardadas."});
@@ -383,7 +383,7 @@ export async function runLocalChecks(doc,content) {
     }
   } catch(error) {
     const elapsedMs=Math.max(0,performance.now()-gpsStarted);
-    const rawCode=String(error?.code||"");
+    const rawCode=String(error?.code||String(error?.message||"").split(":")[0]||"");
     const nativeCodeMatch=rawCode.match(/^OS-PLUG-GLOC-(\d{4})$/);
     const isNativePluginError=!!nativeCodeMatch;
     const normalizedCode=nativeCodeMatch?Number(nativeCodeMatch[1]):Number(rawCode)||0;
