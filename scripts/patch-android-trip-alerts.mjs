@@ -102,6 +102,13 @@ await writeFile(path.join(packageDir, "DanteFirebaseOptions.java"), options, "ut
 
 let main = activity;
 const pluginRegistration = "registerPlugin(DanteTripAlertsPlugin.class);";
+const preciseLocationRegistration = "registerPlugin(DantePreciseLocationPlugin.class);";
+if (!main.includes(preciseLocationRegistration)) {
+  const alertsRegistration = "registerPlugin(DanteTripAlertsPlugin.class);";
+  if (main.includes(alertsRegistration)) main = main.replace(alertsRegistration, alertsRegistration + "\n        " + preciseLocationRegistration);
+  else throw new Error("No se encontró el registro de DanteTripAlerts.");
+}
+
 if (!main.includes(pluginRegistration)) {
   const photoRegistration = "registerPlugin(DantePhotoChooserPlugin.class);";
   if (main.includes(photoRegistration)) main = main.replace(photoRegistration, photoRegistration + "\n        " + pluginRegistration);
