@@ -27,8 +27,8 @@ function serviceForUrl(value, base) {
 }
 
 function safeErrorMetadata(error, extraMessages = []) {
-  if (!(error instanceof Error)) return {};
-  const message=[error.message||"",...extraMessages.filter(value=>typeof value==="string")].filter(Boolean).join(" ").slice(0,500)
+  const baseMessage=error instanceof Error?error.message:(typeof error==="string"?error:"");
+  const message=[baseMessage,...extraMessages.filter(value=>typeof value==="string")].filter(Boolean).join(" ").slice(0,500)
     .replace(/https?:\/\/[^\s"'<>]+/gi,"URL")
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,"EMAIL")
     .replace(/\b(?:\+?\d[\d(). -]{7,}\d)\b/g,"NUMBER")
@@ -38,12 +38,12 @@ function safeErrorMetadata(error, extraMessages = []) {
     .replace(/[^\w .,:|+()/=-]/g," ")
     .replace(/\s+/g," ").trim().slice(0,120);
   const technicalMessage=/(permission|denied|unauthori[sz]ed|network|fetch|timeout|timed out|unavailable|not found|failed|failure|invalid|quota|connection|disconnected|cancelled|canceled|blocked|refused|unreachable|error|token|auth|mapbox|webgl|worker|style|tile|sprite|glyph|cors|resource|request)/i.test(message)?message:"";
-  const code=String(error.code||"").slice(0,80);
-  const stack=String(error.stack||"");
+  const code=String(error?.code||"").slice(0,80);
+  const stack=String(error?.stack||"");
   const match=stack.match(/([^/\s?#]+\.(?:m?js|html)):(\d+):(\d+)/m);
   const source=(match?.[1]||"").slice(0,64);
   return {
-    errorType:String(error.name||"Error").slice(0,64),
+    errorType:String(error?.name||(typeof error==="string"?"LoggedError":"Error")).slice(0,64),
     ...(code&&/^[A-Za-z0-9_./-]+$/.test(code)?{errorCode:code}:{}),
     ...(technicalMessage?{errorMessage:technicalMessage}:{}),
     ...(source&&/^[A-Za-z0-9_.-]+$/.test(source)?{source}:{}),
