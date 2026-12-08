@@ -8,6 +8,7 @@ import { SecureStorage } from "@capnative/capacitor-secure-storage";
 const native = Capacitor.isNativePlatform();
 const DantePhotoChooser = registerPlugin("DantePhotoChooser");
 const DanteTripAlerts = registerPlugin("DanteTripAlerts");
+// Android driver tracking is GNSS-only: never substitute network/cell approximate locations.
 const DantePreciseLocation = registerPlugin("DantePreciseLocation");
 const watches = new Map();
 let nextWatchId = 1;
