@@ -43,7 +43,7 @@ function safeErrorMetadata(error, extraMessages = []) {
   const match=stack.match(/([^/\s?#]+\.(?:m?js|html)):(\d+):(\d+)/m);
   const source=(match?.[1]||"").slice(0,64);
   return {
-    errorType:String(error?.name||(typeof error==="string"?"LoggedError":"Error")).slice(0,64),
+    errorType:String(error?.name||(typeof error==="string"?"LoggedError":"")).slice(0,64),
     ...(code&&/^[A-Za-z0-9_./-]+$/.test(code)?{errorCode:code}:{}),
     ...(technicalMessage?{errorMessage:technicalMessage}:{}),
     ...(source&&/^[A-Za-z0-9_.-]+$/.test(source)?{source}:{}),
