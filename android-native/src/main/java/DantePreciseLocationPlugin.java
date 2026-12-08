@@ -216,9 +216,4 @@ public class DantePreciseLocationPlugin extends Plugin {
         try { locationManager().removeUpdates(listener); } catch (Exception ignored) {}
     }
 
-    @Override
-    protected void handleOnDestroy() {
-        for (String id : activeWatches.keySet()) stopWatchInternal(id);
-        super.handleOnDestroy();
-    }
 }
