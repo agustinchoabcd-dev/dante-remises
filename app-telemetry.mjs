@@ -39,8 +39,9 @@ function safeErrorMetadata(error, extraMessages = []) {
     .replace(/\s+/g," ").trim().slice(0,120);
   const technicalMessage=/(permission|denied|unauthori[sz]ed|network|fetch|timeout|timed out|unavailable|not found|failed|failure|invalid|quota|connection|disconnected|cancelled|canceled|blocked|refused|unreachable|error|token|auth|mapbox|webgl|worker|style|tile|sprite|glyph|cors|resource|request|firebase|gps|gnss|ubicaci|chofer)/i.test(message)?message:"";
   const code=String(error?.code||"").slice(0,80);
-  const stack=String(error?.stack||"");
-  const match=stack.match(/([^/\s?#]+\.(?:m?js|html)):(\d+):(\d+)/m);
+  const stack=String(error?.stack||new Error().stack||"");
+  const callerStack=stack.split("\n").filter(line=>!line.includes("app-telemetry.mjs")).join("\n");
+  const match=callerStack.match(/([^/\s?#]+\.(?:m?js|html)):(\d+):(\d+)/m);
   const source=(match?.[1]||"").slice(0,64);
   return {
     errorType:String(error?.name||(typeof error==="string"?"LoggedError":"")).slice(0,64),
