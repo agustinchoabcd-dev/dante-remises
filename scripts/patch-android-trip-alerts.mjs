@@ -102,13 +102,6 @@ await writeFile(path.join(packageDir, "DanteFirebaseOptions.java"), options, "ut
 
 let main = activity;
 const pluginRegistration = "registerPlugin(DanteTripAlertsPlugin.class);";
-const preciseLocationRegistration = "registerPlugin(DantePreciseLocationPlugin.class);";
-if (!main.includes(preciseLocationRegistration)) {
-  const alertsRegistration = "registerPlugin(DanteTripAlertsPlugin.class);";
-  if (main.includes(alertsRegistration)) main = main.replace(alertsRegistration, alertsRegistration + "\n        " + preciseLocationRegistration);
-  else throw new Error("No se encontró el registro de DanteTripAlerts.");
-}
-
 if (!main.includes(pluginRegistration)) {
   const photoRegistration = "registerPlugin(DantePhotoChooserPlugin.class);";
   if (main.includes(photoRegistration)) main = main.replace(photoRegistration, photoRegistration + "\n        " + pluginRegistration);
@@ -117,6 +110,12 @@ if (!main.includes(pluginRegistration)) {
     if (!marker.test(main)) throw new Error("No se encontró super.onCreate en MainActivity.");
     main = main.replace(marker, (match, indent) => indent + pluginRegistration + "\n" + match);
   }
+}
+
+const preciseLocationRegistration = "registerPlugin(DantePreciseLocationPlugin.class);";
+if (!main.includes(preciseLocationRegistration)) {
+  if (main.includes(pluginRegistration)) main = main.replace(pluginRegistration, pluginRegistration + "\n        " + preciseLocationRegistration);
+  else throw new Error("No se pudo registrar el plugin GPS nativo.");
 }
 
 if (!main.includes("savePendingTripAction(getIntent())")) {
