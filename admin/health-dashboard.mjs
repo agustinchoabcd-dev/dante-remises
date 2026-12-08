@@ -353,12 +353,21 @@ export async function runLocalChecks(doc,content) {
     checks.push({label:"Permiso nativo de ubicación precisa",status:permitted?"good":"warn",detail:permitted?"Capacitor confirmó el permiso de ubicación precisa.":"Capacitor no confirmó el permiso de ubicación precisa."});
     if(!permitted) {
       performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{failed:1});
-      checks.push({label:"Prueba GPS real",status:"warn",detail:"No se obtuvo permiso de ubicación precisa. No se obtuvo ni guardó una posición."});
+      checks.push({label:"Prueba GPS real",status:"bad",detail:"No se obtuvo permiso de ubicación precisa. No se obtuvo ni guardó una posición."});
+    }
+    else if(locationDiagnostics?.native===true&&locationDiagnostics.gpsProviderEnabled!==true) {
+      performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{failed:1,errorCode:"GPS_PROVIDER_DISABLED"});
+      checks.push({label:"Prueba GPS real",status:"bad",detail:"El proveedor GPS/GNSS del dispositivo está desactivado. Activá la ubicación GPS en Android; no se usará la ubicación aproximada de red."});
+    }
+    else if(locationDiagnostics?.native===true&&locationDiagnostics.hasGpsHardware!==true) {
+      performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{failed:1,errorCode:"GPS_HARDWARE_UNAVAILABLE"});
+      checks.push({label:"Prueba GPS real",status:"bad",detail:"El dispositivo no informa hardware GPS. No se usará una ubicación aproximada como sustituto."});
     }
     else {
       const acquisition=await acquireBestGpsFix({targetAccuracyMeters:25,attempts:1,attemptTimeoutMs:60_000,enableLocationFallback:false,maxFixAgeMs:5_000});
       const position=acquisition.position;
-      const accuracy=Number(position?.coords?.accuracy);\n      if(locationDiagnostics?.native===true&&position?.provider!=="gps") throw Object.assign(new Error("El dispositivo no devolvió una posición del proveedor GPS GNSS."),{code:"NON_GNSS_PROVIDER"});
+      const accuracy=Number(position?.coords?.accuracy);
+      if(locationDiagnostics?.native===true&&position?.provider!=="gps") throw Object.assign(new Error("El dispositivo no devolvió una posición del proveedor GPS GNSS."),{code:"NON_GNSS_PROVIDER"});
       const ageMs=Math.max(0,Date.now()-Number(position?.timestamp||Date.now()));
       const elapsedMs=Math.max(0,performance.now()-gpsStarted);
       if(!Number.isFinite(accuracy)||accuracy<=0) {
@@ -382,7 +391,7 @@ export async function runLocalChecks(doc,content) {
     const permissionDenied=(isNativePluginError&&normalizedCode===3)||Number(error?.code)===1;
     const servicesDisabled=isNativePluginError&&(normalizedCode===7||normalizedCode===17);
     const timedOut=(isNativePluginError&&normalizedCode===10)||Number(error?.code)===3;
-    const errorLabel=permissionDenied?"permiso denegado":servicesDisabled?"servicio de ubicación desactivado":timedOut?"tiempo de espera agotado":String(error?.name||"Error");
+    const errorLabel=permissionDenied?"permiso denegado":servicesDisabled?"servicio de ubicación desactivado":timedOut?"tiempo de espera agotado":rawCode==="GPS_PROVIDER_DISABLED"?"proveedor GPS desactivado":rawCode==="GPS_HARDWARE_UNAVAILABLE"?"hardware GPS no disponible":rawCode==="GPS_FIX_TIMEOUT"?"sin fijación GNSS dentro del tiempo límite":rawCode==="NON_GNSS_PROVIDER"?"proveedor no GNSS":String(error?.name||"Error");
     checks.push({label:"Prueba GPS real",status:"bad",detail:"No se obtuvo posición en "+Math.round(elapsedMs)+" ms · "+errorLabel+" · "+(Number(error?.attemptCount)||0)+" intentos · "+(Number(error?.sampleCount)||0)+" muestras · "+(Number(error?.staleSampleCount)||0)+" descartadas por antigüedad · código "+(rawCode||"sin código")});
   }
   const mapReady=!!win.DanteMap;
