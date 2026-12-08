@@ -27,7 +27,7 @@ function serviceForUrl(value, base) {
 }
 
 function safeErrorMetadata(error, extraMessages = []) {
-  const baseMessage=error instanceof Error?error.message:(typeof error==="string"?error:"");
+  const baseMessage=error instanceof Error?error.message:(typeof error==="string"?error:(typeof error?.message==="string"?error.message:""));
   const message=[baseMessage,...extraMessages.filter(value=>typeof value==="string")].filter(Boolean).join(" ").slice(0,500)
     .replace(/https?:\/\/[^\s"'<>]+/gi,"URL")
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,"EMAIL")
@@ -37,7 +37,7 @@ function safeErrorMetadata(error, extraMessages = []) {
     .replace(/\b[A-Za-z0-9_-]{40,}\b/g,"REDACTED")
     .replace(/[^\w .,:|+()/=-]/g," ")
     .replace(/\s+/g," ").trim().slice(0,120);
-  const technicalMessage=/(permission|denied|unauthori[sz]ed|network|fetch|timeout|timed out|unavailable|not found|failed|failure|invalid|quota|connection|disconnected|cancelled|canceled|blocked|refused|unreachable|error|token|auth|mapbox|webgl|worker|style|tile|sprite|glyph|cors|resource|request)/i.test(message)?message:"";
+  const technicalMessage=/(permission|denied|unauthori[sz]ed|network|fetch|timeout|timed out|unavailable|not found|failed|failure|invalid|quota|connection|disconnected|cancelled|canceled|blocked|refused|unreachable|error|token|auth|mapbox|webgl|worker|style|tile|sprite|glyph|cors|resource|request|firebase|gps|gnss|ubicaci|chofer)/i.test(message)?message:"";
   const code=String(error?.code||"").slice(0,80);
   const stack=String(error?.stack||"");
   const match=stack.match(/([^/\s?#]+\.(?:m?js|html)):(\d+):(\d+)/m);
@@ -134,7 +134,7 @@ export function installAppTelemetry({ runtime = globalThis, monitor } = {}) {
     if (!original) continue;
     runtime.console[level] = (...args) => {
       original(...args);
-      const error = args.find(value => value instanceof Error);
+      const error = args.find(value => value instanceof Error) || args.find(value => value && typeof value === "object" && (typeof value.message === "string" || typeof value.code === "string" || typeof value.stack === "string" || typeof value.name === "string"));
       const metadata=safeErrorMetadata(error,args);
       monitor.mark(`console.${level}`, {
         errorType: metadata.errorType || (level === "error" ? "LoggedError" : level === "warn" ? "LoggedWarning" : ""),
