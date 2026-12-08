@@ -128,3 +128,17 @@ test("captures structured Mapbox runtime errors with redacted details",()=>{
  assert.match(events[0].details.errorMessage,/Failed to load map style/);
  stop();
 });
+
+test("captures useful redacted context from string-only console errors",()=>{
+ const runtime=fakeRuntime();const events=[];
+ const stop=installAppTelemetry({runtime,monitor:{mark:(type,details)=>events.push({type,details})}});
+ runtime.console.error("GPS_PROVIDER_DISABLED: location failed for user@example.com https://example.test/private?token=secret");
+ const event=events[0];
+ assert.equal(event.type,"console.error");
+ assert.equal(event.details.errorType,"LoggedError");
+ assert.match(event.details.errorMessage,/GPS_PROVIDER_DISABLED/);
+ assert.match(event.details.errorMessage,/EMAIL/);
+ assert.match(event.details.errorMessage,/URL/);
+ assert.doesNotMatch(JSON.stringify(event),/user@example.com|secret|example\.test/);
+ stop();
+});
