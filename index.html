@@ -2246,11 +2246,14 @@ async function startDriverGps(){
    if(watchId===null||driverWatchId!==watchId||gpsGeneration!==driverGpsGeneration)return;
    driverWatchId=null;
    clearWatch(watchId);
-   const nativeErrorCode=String(error?.code||'');
+   const nativeErrorCode=String(error?.code||String(error?.message||'').split(':')[0]||'');
    const nativeCodeMatch=nativeErrorCode.match(/^OS-PLUG-GLOC-(\d{4})$/);
    const isNativePluginError=!!nativeCodeMatch;
    const normalizedCode=nativeCodeMatch?Number(nativeCodeMatch[1]):Number(nativeErrorCode)||0;
    const message=String(error?.message||'');
+   const gpsProviderDisabled=nativeErrorCode==='GPS_PROVIDER_DISABLED'||message.includes('GPS_PROVIDER_DISABLED');
+   const gpsHardwareUnavailable=nativeErrorCode==='GPS_HARDWARE_UNAVAILABLE'||message.includes('GPS_HARDWARE_UNAVAILABLE');
+   const gpsFixTimedOut=nativeErrorCode==='GPS_FIX_TIMEOUT'||message.includes('GPS_FIX_TIMEOUT');
    const permissionDenied=(isNativePluginError&&normalizedCode===3)||error?.code===1||/permission|denied/i.test(message);
    const servicesDisabled=(isNativePluginError&&(normalizedCode===7||normalizedCode===17))||/disabled|not enabled|services.*off|gps.*off/i.test(message);
    const timedOut=(isNativePluginError&&normalizedCode===10)||error?.code===3;
