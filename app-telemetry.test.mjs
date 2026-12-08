@@ -142,3 +142,16 @@ test("captures useful redacted context from string-only console errors",()=>{
  assert.doesNotMatch(JSON.stringify(event),/user@example.com|secret|example\.test/);
  stop();
 });
+
+test("captures redacted code and message from plain-object console errors",()=>{
+ const runtime=fakeRuntime();const events=[];
+ const stop=installAppTelemetry({runtime,monitor:{mark:(type,details)=>events.push({type,details})}});
+ runtime.console.error("No se pudo compartir la ubicación del chófer",{code:"GPS_PROVIDER_DISABLED",message:"GPS_PROVIDER_DISABLED for user@example.com https://example.test/private?token=secret",carId:"144"});
+ const event=events[0];
+ assert.equal(event.type,"console.error");
+ assert.equal(event.details.errorType,"LoggedError");
+ assert.equal(event.details.errorCode,"GPS_PROVIDER_DISABLED");
+ assert.match(event.details.errorMessage,/GPS_PROVIDER_DISABLED/);
+ assert.doesNotMatch(JSON.stringify(event),/user@example.com|secret|example\.test|144/);
+ stop();
+});
