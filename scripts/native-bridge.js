@@ -8,6 +8,7 @@ import { SecureStorage } from "@capnative/capacitor-secure-storage";
 const native = Capacitor.isNativePlatform();
 const DantePhotoChooser = registerPlugin("DantePhotoChooser");
 const DanteTripAlerts = registerPlugin("DanteTripAlerts");
+const DantePreciseLocation = registerPlugin("DantePreciseLocation");
 const watches = new Map();
 let nextWatchId = 1;
 
@@ -25,43 +26,43 @@ export function getCurrentPosition(success, error, options = {}) {
     navigator.geolocation.getCurrentPosition(success, error, options);
     return;
   }
-  Geolocation.getCurrentPosition({
-    enableHighAccuracy: options.enableHighAccuracy ?? true,
-    timeout: options.timeout ?? 20000,
-    maximumAge: options.maximumAge ?? 0,
-    enableLocationFallback: options.enableLocationFallback ?? true
-  }).then(success).catch(error);
+  DantePreciseLocation.getCurrentPosition({ timeout: options.timeout ?? 60000 })
+    .then(success)
+    .catch(error);
 }
 
 export function watchPosition(success, error, options = {}) {
   if (!native) return navigator.geolocation.watchPosition(success, error, options);
   const localId = String(nextWatchId++);
-  const entry = { nativeId: null, cancelled: false };
+  const entry = { locationListener: null, errorListener: null, cancelled: false };
   watches.set(localId, entry);
-  Geolocation.watchPosition({
-    enableHighAccuracy: options.enableHighAccuracy ?? true,
-    timeout: options.timeout ?? 20000,
-    maximumAge: options.maximumAge ?? 5000,
-    interval: options.interval ?? 2000,
-    minimumUpdateInterval: options.minimumUpdateInterval ?? 1500,
-    enableLocationFallback: options.enableLocationFallback ?? true
-  }, (position, err) => {
-    if (entry.cancelled) return;
-    if (err) {
+  void (async () => {
+    try {
+      entry.locationListener = await DantePreciseLocation.addListener("location", event => {
+        if (!entry.cancelled && event?.watchId === localId && event.position) success(event.position);
+      });
+      entry.errorListener = await DantePreciseLocation.addListener("error", event => {
+        if (entry.cancelled || event?.watchId !== localId) return;
+        entry.cancelled = true;
+        watches.delete(localId);
+        entry.locationListener?.remove?.();
+        entry.errorListener?.remove?.();
+        error?.({ code: event.code || "GPS_PROVIDER_ERROR", message: event.message || "El proveedor GPS dejó de funcionar." });
+      });
+      if (entry.cancelled) return;
+      await DantePreciseLocation.startWatch({ watchId: localId, intervalMs: options.interval ?? 2000 });
+    } catch (nativeError) {
+      if (entry.cancelled) return;
       entry.cancelled = true;
       watches.delete(localId);
-      if (entry.nativeId) Geolocation.clearWatch({ id: entry.nativeId }).catch(console.warn);
-      error?.({ code: err.code || 2, message: err.message || "No se pudo obtener GPS." });
-      return;
+      entry.locationListener?.remove?.();
+      entry.errorListener?.remove?.();
+      error?.({
+        code: nativeError?.code || String(nativeError?.message || "").split(":")[0] || "GPS_PROVIDER_ERROR",
+        message: nativeError?.message || "No se pudo iniciar el proveedor GPS del dispositivo."
+      });
     }
-    if (position) success(position);
-  }).then(nativeId => {
-    entry.nativeId = nativeId;
-    if (entry.cancelled) Geolocation.clearWatch({ id: nativeId }).catch(console.warn);
-  }).catch(err => {
-    watches.delete(localId);
-    error?.({ code: err.code || 2, message: err.message || "No se pudo iniciar GPS." });
-  });
+  })();
   return localId;
 }
 
@@ -70,11 +71,19 @@ export function clearWatch(id) {
     navigator.geolocation.clearWatch(id);
     return;
   }
-  const entry = watches.get(String(id));
+  const key = String(id);
+  const entry = watches.get(key);
   if (!entry) return;
   entry.cancelled = true;
-  watches.delete(String(id));
-  if (entry.nativeId) Geolocation.clearWatch({ id: entry.nativeId }).catch(console.warn);
+  watches.delete(key);
+  entry.locationListener?.remove?.();
+  entry.errorListener?.remove?.();
+  DantePreciseLocation.stopWatch({ watchId: key }).catch(() => {});
+}
+
+export async function getLocationDiagnostics() {
+  if (!native) return { native: false, gpsProviderEnabled: null, hasGpsHardware: null };
+  return DantePreciseLocation.getDiagnostics();
 }
 
 export async function requestLocationPermission() {
