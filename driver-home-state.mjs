@@ -120,12 +120,13 @@ export function validateDriverLocationFix(position, {
   const accuracy = Number(coords.accuracy);
   const timestampValue = Number(position?.timestamp ?? coords.timestamp);
   const updatedAt = Number.isFinite(timestampValue) && timestampValue > 0 ? timestampValue : Number(now);
-  const ageMs = Number(now) - updatedAt;
+  const rawAgeMs = Number(now) - updatedAt;
+  const ageMs = Number.isFinite(rawAgeMs) ? Math.max(0, rawAgeMs) : rawAgeMs;
 
   if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) {
     return { accepted: false, reason: "invalid_coordinates", accuracyMeters: Number.isFinite(accuracy) ? accuracy : null, ageMs };
   }
-  if (!Number.isFinite(ageMs) || ageMs < -5_000 || ageMs > maxAgeMs) {
+  if (!Number.isFinite(rawAgeMs) || rawAgeMs < -5_000 || ageMs > maxAgeMs) {
     return { accepted: false, reason: "stale_fix", accuracyMeters: Number.isFinite(accuracy) ? accuracy : null, ageMs };
   }
   if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > maxAccuracyMeters) {
