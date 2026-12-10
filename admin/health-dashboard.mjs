@@ -308,7 +308,7 @@ export async function acquireBestGpsFix({
         return {position,sampleCount,freshSampleCount,staleSampleCount,attemptCount,targetAccuracyReached:true,lastError};
       }
     }catch(error){
-      lastError={code:String(error?.code||""),name:String(error?.name||""),message:String(error?.message||"").slice(0,180)};
+      lastError={code:String(error?.code||String(error?.message||"").split(":")[0]||""),name:String(error?.name||""),message:String(error?.message||"").slice(0,180)};
     }
   }
   if(best)return {position:best,sampleCount,freshSampleCount,staleSampleCount,attemptCount,targetAccuracyReached:Number(best.coords?.accuracy)<=targetAccuracyMeters,lastError};
