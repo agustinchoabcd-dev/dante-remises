@@ -141,7 +141,7 @@ public final class DanteLocationForegroundService extends Service {
         locationListener = null;
         gnssCallback = null;
         running = false;
-        stopForeground(STOP_FOREGROUND_REMOVE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE);\n        else stopForeground(true);
         super.onDestroy();
     }
 
