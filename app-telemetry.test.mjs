@@ -155,3 +155,17 @@ test("captures redacted code and message from plain-object console errors",()=>{
  assert.doesNotMatch(JSON.stringify(event),/user@example.com|secret|example\.test|144/);
  stop();
 });
+
+test("preserves Spanish diagnostic text while redacting private data",()=>{
+ const runtime=fakeRuntime();const events=[];
+ const stop=installAppTelemetry({runtime,monitor:{mark:(type,details)=>events.push({type,details})}});
+ runtime.console.error("GPS_FIX_TIMEOUT: el proveedor GNSS no obtuvo una posición. Probá al aire libre con vista despejada del cielo. user@example.com https://example.test/private?token=secret");
+ const event=events[0];
+ assert.equal(event.type,"console.error");
+ assert.match(event.details.errorMessage,/posición/);
+ assert.match(event.details.errorMessage,/Probá/);
+ assert.match(event.details.errorMessage,/EMAIL/);
+ assert.match(event.details.errorMessage,/URL/);
+ assert.doesNotMatch(JSON.stringify(event),/user@example.com|secret|example\.test/);
+ stop();
+});
