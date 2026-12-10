@@ -65,7 +65,7 @@ const components = `
         </service>
 `;
 if (!manifest.includes('android:name=".DanteLocationForegroundService"')) {
-  const locationService = '        <service android:name=".DanteLocationForegroundService" android:enabled="true" android:exported="false" android:foregroundServiceType="location" />\\n';
+  const locationService = '        <service android:name=".DanteLocationForegroundService" android:enabled="true" android:exported="false" android:foregroundServiceType="location" />\n';
   manifest = manifest.replace("</application>", locationService + "    </application>");
 }
 
