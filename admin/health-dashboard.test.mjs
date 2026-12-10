@@ -223,3 +223,13 @@ test("manual GPS acquisition rejects approximate network-provider fixes on Andro
   error=>error.code==="NON_GNSS_PROVIDER"&&error.sampleCount===1
  );
 });
+
+test("manual GPS acquisition preserves native GNSS timeout codes for Salud Operativa",async()=>{
+ await assert.rejects(
+  acquireBestGpsFix({
+   getCurrentPositionImpl:(success,error)=>error({message:"GPS_FIX_TIMEOUT: el proveedor GNSS no obtuvo una posición."}),
+   attempts:1,attemptTimeoutMs:1000,nowImpl:()=>10_000
+  }),
+  error=>error.code==="GPS_FIX_TIMEOUT"&&error.message.includes("posición")
+ );
+});
