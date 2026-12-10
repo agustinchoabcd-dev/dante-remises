@@ -35,7 +35,7 @@ function safeErrorMetadata(error, extraMessages = []) {
     .replace(/\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,"TOKEN")
     .replace(/([?&](?:auth|token|key|api_key)=)[^&\s]+/gi,"$1REDACTED")
     .replace(/\b[A-Za-z0-9_-]{40,}\b/g,"REDACTED")
-    .replace(/[^\w .,:|+()/=-]/g," ")
+    .replace(/[^\p{L}\p{N} .,:|+()/=-]/gu," ")
     .replace(/\s+/g," ").trim().slice(0,120);
   const technicalMessage=/(permission|denied|unauthori[sz]ed|network|fetch|timeout|timed out|unavailable|not found|failed|failure|invalid|quota|connection|disconnected|cancelled|canceled|blocked|refused|unreachable|error|token|auth|mapbox|webgl|worker|style|tile|sprite|glyph|cors|resource|request|firebase|gps|gnss|ubicaci|chofer)/i.test(message)?message:"";
   const code=String(error?.code||"").slice(0,80);
