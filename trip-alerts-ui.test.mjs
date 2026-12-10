@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 
-const [html, nativeBridge, webBridge, nativeLocationPlugin] = await Promise.all([
+const [html, nativeBridge, webBridge, nativeLocationPlugin, nativeLocationService, androidPatch] = await Promise.all([
   readFile(new URL("./index.html", import.meta.url), "utf8"),
   readFile(new URL("./scripts/native-bridge.js", import.meta.url), "utf8"),
   readFile(new URL("./native-bridge.js", import.meta.url), "utf8"),
-  readFile(new URL("./android-native/src/main/java/DantePreciseLocationPlugin.java", import.meta.url), "utf8")
+  readFile(new URL("./android-native/src/main/java/DantePreciseLocationPlugin.java", import.meta.url), "utf8"),
+  readFile(new URL("./android-native/src/main/java/DanteLocationForegroundService.java", import.meta.url), "utf8"),
+  readFile(new URL("./scripts/patch-android-trip-alerts.mjs", import.meta.url), "utf8")
 ]);
 
 test("trip alert permissions live only in Settings, not in driver or admin trip panels", () => {
@@ -237,8 +239,17 @@ test("driver GPS uses the native GNSS provider and never falls back to approxima
   assert.doesNotMatch(precisePermission,/coarseLocation/);
   assert.match(nativeLocationPlugin,/LocationManager\.GPS_PROVIDER/);
   assert.match(nativeLocationPlugin,/hasSystemFeature\(PackageManager\.FEATURE_LOCATION_GPS\)/);
-  assert.match(nativeLocationPlugin,/location\.getAccuracy\(\) <= 25f/);
+  assert.match(nativeLocationPlugin,/DanteLocationForegroundService\.start\(getContext\(\), intervalMs\)/);
+  assert.match(nativeLocationPlugin,/location\.getProvider\(\)/);
+  assert.match(nativeLocationPlugin,/satellitesUsedInFix/);
   assert.doesNotMatch(nativeLocationPlugin,/requestLocationUpdates\(LocationManager\.NETWORK_PROVIDER/);
+  assert.match(nativeLocationService,/startForeground\(NOTIFICATION_ID, notification, ServiceInfo\.FOREGROUND_SERVICE_TYPE_LOCATION\)/);
+  assert.match(nativeLocationService,/requestLocationUpdates\(LocationManager\.GPS_PROVIDER/);
+  assert.match(nativeLocationService,/LocationManager\.GPS_PROVIDER\.equals\(location\.getProvider\(\)\)/);
+  assert.match(nativeLocationService,/registerGnssStatusCallback/);
+  assert.doesNotMatch(nativeLocationService,/requestLocationUpdates\(LocationManager\.NETWORK_PROVIDER/);
+  assert.match(androidPatch,/android\.permission\.FOREGROUND_SERVICE_LOCATION/);
+  assert.match(androidPatch,/DanteLocationForegroundService.*foregroundServiceType="location"/);
   assert.match(html,/requestPreciseLocationPermission\(\)/);
   assert.match(html,/maximumAge:0,timeout:60000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:false/);
   assert.match(html,/activeNavigation\?2000:4000/);
