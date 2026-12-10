@@ -340,7 +340,11 @@ export async function runLocalChecks(doc,content) {
     locationDiagnostics=await getLocationDiagnostics();
     if(locationDiagnostics?.native===true) {
       const gpsReady=locationDiagnostics.hasGpsHardware===true&&locationDiagnostics.gpsProviderEnabled===true&&locationDiagnostics.finePermission===true;
-      const providerDetail="GNSS: "+(locationDiagnostics.hasGpsHardware?"hardware presente":"hardware no detectado")+" · proveedor GPS: "+(locationDiagnostics.gpsProviderEnabled?"activado":"desactivado")+" · permiso preciso: "+(locationDiagnostics.finePermission?"concedido":"no concedido")+" · proveedor de red: "+(locationDiagnostics.networkProviderEnabled?"disponible":"no disponible");
+      const satelliteCount=Number(locationDiagnostics.satellitesUsedInFix),satelliteView=Number(locationDiagnostics.satellitesInView);
+      const satelliteDetail=Number.isFinite(satelliteView)&&satelliteView>=0?" · satélites GNSS usados/vistos: "+(Number.isFinite(satelliteCount)&&satelliteCount>=0?satelliteCount:"?")+"/"+satelliteView:" · satélites GNSS: aún sin telemetría";
+      const lastFixAccuracy=Number(locationDiagnostics.lastFixAccuracyMeters);
+      const lastFixDetail=Number.isFinite(lastFixAccuracy)&&lastFixAccuracy>0?" · última fijación GPS: ±"+Math.round(lastFixAccuracy)+" m":" · sin fijación GPS almacenada";
+      const providerDetail="GNSS: "+(locationDiagnostics.hasGpsHardware?"hardware presente":"hardware no detectado")+" · proveedor GPS: "+(locationDiagnostics.gpsProviderEnabled?"activado":"desactivado")+" · permiso preciso: "+(locationDiagnostics.finePermission?"concedido":"no concedido")+" · proveedor de red: "+(locationDiagnostics.networkProviderEnabled?"disponible":"no disponible")+(locationDiagnostics.trackingServiceActive?" · servicio en primer plano activo":"")+satelliteDetail+lastFixDetail;
       checks.push({label:"Proveedor GPS GNSS del dispositivo",status:gpsReady?"good":"bad",detail:providerDetail});
     } else {
       checks.push({label:"Proveedor GPS GNSS del dispositivo",status:"neutral",detail:"La plataforma web no expone el estado del proveedor GNSS nativo."});
