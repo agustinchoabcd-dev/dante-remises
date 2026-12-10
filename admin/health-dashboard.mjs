@@ -387,12 +387,17 @@ export async function runLocalChecks(doc,content) {
     const nativeCodeMatch=rawCode.match(/^OS-PLUG-GLOC-(\d{4})$/);
     const isNativePluginError=!!nativeCodeMatch;
     const normalizedCode=nativeCodeMatch?Number(nativeCodeMatch[1]):Number(rawCode)||0;
-    performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{failed:1,errorCode:normalizedCode,attemptCount:Number(error?.attemptCount)||0,sampleCount:Number(error?.sampleCount)||0});
+    let gnssDiagnostics=null;
+    try { gnssDiagnostics=await getLocationDiagnostics(); } catch {}
+    const satellitesInView=Number(gnssDiagnostics?.satellitesInView);
+    const satellitesUsed=Number(gnssDiagnostics?.satellitesUsedInFix);
+    const satelliteDetail=Number.isFinite(satellitesInView)&&satellitesInView>=0?" · satélites GNSS: "+(Number.isFinite(satellitesUsed)&&satellitesUsed>=0?satellitesUsed:"?")+"/"+satellitesInView:" · estado satelital no disponible";
+    performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{failed:1,errorCode:normalizedCode,errorCodeLabel:rawCode,attemptCount:Number(error?.attemptCount)||0,sampleCount:Number(error?.sampleCount)||0,satellitesInView:Number.isFinite(satellitesInView)?satellitesInView:-1,satellitesUsedInFix:Number.isFinite(satellitesUsed)?satellitesUsed:-1});
     const permissionDenied=(isNativePluginError&&normalizedCode===3)||Number(error?.code)===1;
     const servicesDisabled=isNativePluginError&&(normalizedCode===7||normalizedCode===17);
     const timedOut=(isNativePluginError&&normalizedCode===10)||Number(error?.code)===3;
     const errorLabel=permissionDenied?"permiso denegado":servicesDisabled?"servicio de ubicación desactivado":timedOut?"tiempo de espera agotado":rawCode==="GPS_PROVIDER_DISABLED"?"proveedor GPS desactivado":rawCode==="GPS_HARDWARE_UNAVAILABLE"?"hardware GPS no disponible":rawCode==="GPS_FIX_TIMEOUT"?"sin fijación GNSS dentro del tiempo límite":rawCode==="NON_GNSS_PROVIDER"?"proveedor no GNSS":String(error?.name||"Error");
-    checks.push({label:"Prueba GPS real",status:"bad",detail:"No se obtuvo posición en "+Math.round(elapsedMs)+" ms · "+errorLabel+" · "+(Number(error?.attemptCount)||0)+" intentos · "+(Number(error?.sampleCount)||0)+" muestras · "+(Number(error?.staleSampleCount)||0)+" descartadas por antigüedad · código "+(rawCode||"sin código")});
+    checks.push({label:"Prueba GPS real",status:"bad",detail:"No se obtuvo posición en "+Math.round(elapsedMs)+" ms · "+errorLabel+" · "+(Number(error?.attemptCount)||0)+" intentos · "+(Number(error?.sampleCount)||0)+" muestras · "+(Number(error?.staleSampleCount)||0)+" descartadas por antigüedad · código "+(rawCode||"sin código")+satelliteDetail+(gnssDiagnostics?.trackingServiceActive?" · servicio GNSS en primer plano activo":"")});
   }
   const mapReady=!!win.DanteMap;
   const mapBackend=String(win.DANTE_MAP_ENGINE_LAST_USED||win.DanteMap?.backendPreference||"desconocido");
