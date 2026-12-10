@@ -104,3 +104,13 @@ test("pending trip route prepends the driver only when a fresh GPS point exists"
  assert.equal(plan.expectedLegs,2);
  assert.deepEqual(getDriverHomeRequestRoutePoints(trip,null),[trip.origin,trip.destination]);
 });
+
+test("driver GPS clamps sub-second future clock skew without accepting materially future fixes",()=>{
+ const now=1_800_000_000_000;
+ const smallSkew=validateDriverLocationFix({timestamp:now+300,coords:{latitude:-32.07,longitude:-64.53,accuracy:8}},{now});
+ assert.equal(smallSkew.accepted,true);
+ assert.equal(smallSkew.ageMs,0);
+ const invalidFuture=validateDriverLocationFix({timestamp:now+6000,coords:{latitude:-32.07,longitude:-64.53,accuracy:8}},{now});
+ assert.equal(invalidFuture.accepted,false);
+ assert.equal(invalidFuture.reason,"stale_fix");
+});
