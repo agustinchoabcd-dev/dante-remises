@@ -228,7 +228,7 @@ test("diagnostics HTTP rejections capture the response status", async () => {
   assert.equal(await monitor.flush(), false);
   assert.equal(monitor.lastAttempt.stage, "response");
   assert.equal(monitor.lastAttempt.httpStatus, 403);
-  assert.equal(monitor.lastAttempt.errorName, "");
+  assert.equal(monitor.lastAttempt.errorName, "HttpError");
   assert.equal(monitor.syncStatus, "http_403");
 });
 
@@ -280,4 +280,31 @@ test("diagnostics preserve sanitized error code and message fields",()=>{
  assert.equal(event.details.errorCode,"firebase/database/permission-denied");
  assert.equal(event.details.errorMessage,"Permission denied URL EMAIL NUMBER");
  assert.doesNotMatch(JSON.stringify(event),/secret|token|@/i);
+});
+
+test("diagnostics HTTP rejection retains the safe Worker validation reason",async()=>{
+ const runtime=fakeRuntime();
+ const monitor=createDiagnosticsMonitor({runtime,fetchImpl:async()=>({ok:false,status:400,json:async()=>({error:"Invalid diagnostic event"})})});
+ monitor.configure({endpoint:"https://worker.example.test/v1/chat/diagnostics",getToken:async()=>"token"});
+ monitor.mark("trip.push.registration",{result:"success",carId:"144"});
+ assert.equal(await monitor.flush(),false);
+ assert.equal(monitor.syncStatus,"http_400");
+ assert.equal(monitor.lastAttempt.errorName,"HttpError");
+ assert.equal(monitor.lastAttempt.errorMessage,"Invalid diagnostic event");
+ assert.equal(monitor.syncError,"HTTP 400: Invalid diagnostic event");
+ assert.equal(monitor.pendingCount,1);
+});
+test("diagnostics preserve Spanish accents in safe technical messages",()=>{
+ const runtime=fakeRuntime();
+ const monitor=createDiagnosticsMonitor({runtime,now:()=>1_800_000_000_000});
+ monitor.mark("console.error",{errorType:"Error",errorCode:"GPS_FIX_TIMEOUT",errorMessage:"No se pudo obtener ubicación GPS"});
+ assert.equal(monitor.snapshot()[0].details.errorMessage,"No se pudo obtener ubicación GPS");
+});
+test("diagnostics monitor records the location and map lifecycle event vocabulary",()=>{
+ const runtime=fakeRuntime();
+ const monitor=createDiagnosticsMonitor({runtime,now:()=>1_800_000_000_000});
+ for(const type of ["gps.watch.lifecycle","gps.fix.received","firebase.driverLocation.write.error","firebase.driverLocations.snapshot","map.driver.marker.skipped","firebase.tripInbox.update.error"]) {
+  assert.equal(monitor.mark(type,{carId:"144",code:"PERMISSION_DENIED",reason:"map_not_ready"}),true,type);
+ }
+ assert.equal(monitor.snapshot().length,6);
 });
