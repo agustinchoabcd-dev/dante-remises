@@ -233,3 +233,22 @@ test("manual GPS acquisition preserves native GNSS timeout codes for Salud Opera
   error=>error.code==="GPS_FIX_TIMEOUT"&&error.message.includes("posición")
  );
 });
+
+test("manual GPS summary preserves the native provider reported by the performance monitor",()=>{
+ const result=summarizeGpsMeasurements([{type:"measure",name:"gps.manual.diagnostic",durationMs:23249,details:{accuracyMeters:3.1,ageMs:0,provider:"gps",failed:0,sampleCount:1,targetAccuracyReached:1}}]);
+ assert.equal(result.latestManualDiagnostic.provider,"gps");
+ assert.equal(result.latestManualDiagnostic.accuracyMeters,3.1);
+});
+test("HTTP 4xx diagnostics ingestion errors are failures, not ordinary pending warnings",()=>{
+ const reports={firebase:{status:"good",data:{diagnosticsSync:{pendingEvents:288,status:"http_400",lastError:"HTTP 400: Invalid diagnostic event"}}}};
+ const summary=summarizeHealthReports(reports);
+ assert.equal(summary.status,"bad");
+ assert.equal(summary.failures,1);
+ assert.equal(summary.pendingWarning,false);
+});
+test("refreshing the diagnostic queue marks HTTP 4xx responses as failed",()=>{
+ const report={checks:[{label:"Cola de diagnósticos",status:"warn",detail:"stale"}],sections:{firebase:{data:{diagnosticsSync:{pendingEvents:0,status:"ok"}}}}};
+ refreshDiagnosticReportData(report,{events:[],capacity:500,pendingCount:288,syncStatus:"http_400",syncError:"HTTP 400: Invalid diagnostic event"});
+ assert.equal(report.checks[0].status,"bad");
+ assert.match(report.checks[0].detail,/Invalid diagnostic event/);
+});
