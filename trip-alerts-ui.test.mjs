@@ -250,7 +250,7 @@ test("driver GPS uses the native GNSS provider and never falls back to approxima
   assert.match(nativeLocationPlugin,/notifyListeners\("location", event\)/);
   assert.match(nativeLocationPlugin,/watchCallbackCount/);
   assert.match(nativeLocationPlugin,/activeWatches\.size\(\)/);
-  assert.match(nativeLocationService,/LocationManager\.GPS_PROVIDER\.equals\(location\.getProvider\(\)\)/);
+  assert.match(nativeLocationService,/DantePreciseLocationPlugin\.updateGnssStatus\(status\)/);
   assert.match(nativeLocationService,/registerGnssStatusCallback/);
   assert.match(nativeLocationService,/getStartCount/);
   assert.match(nativeLocationService,/getLastError/);
