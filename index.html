@@ -2558,6 +2558,27 @@ window.addEventListener('focus',processNativeTripActionWhenVisible);
 window.addEventListener('pageshow',processNativeTripActionWhenVisible);
 document.addEventListener('resume',processNativeTripActionWhenVisible);
 document.addEventListener('visibilitychange',processNativeTripActionWhenVisible);
+async function updateDriverTripInboxStatus(carId,id,status){
+ const inboxRef=ref(db,`tripInbox/${carId}/${id}`);
+ diagnostics.mark('firebase.tripInbox.update.start',{carId,action:status});
+ try{
+  await update(inboxRef,{status});
+  diagnostics.mark('firebase.tripInbox.update.success',{carId,action:status});
+  return true;
+ }catch(error){
+  if(error?.code==='PERMISSION_DENIED'){
+   try{
+    const snapshot=await get(inboxRef),current=snapshot.val();
+    if(!current||current.status===status){
+     diagnostics.mark('firebase.tripInbox.update.success',{carId,action:status,reason:current?'already_applied':'entry_missing'});
+     return true;
+    }
+   }catch{}
+  }
+  diagnostics.mark('firebase.tripInbox.update.error',{carId,action:status,code:String(error?.code||error?.name||'UNKNOWN')});
+  throw error;
+ }
+}
 async function handleDriverTripDecision(id,decision){
  if(currentRole?.role==='admin'&&!byId('driverActiveTrip')){
    const switched=await adminWorkspaceController?.openDriverWorkspace();
@@ -2577,7 +2598,7 @@ async function handleDriverTripDecision(id,decision){
  if(decision==='reject'){
   try{
    await update(ref(db,'trips/'+id),{status:'rejected',updatedAt:Date.now()});
-   await update(ref(db,`tripInbox/${carId}/${id}`),{status:'rejected'});
+   await updateDriverTripInboxStatus(carId,id,'rejected');
    byId('driverActiveTrip')?.classList.add('hidden');
    await dismissNativeTripAlert();notify('Solicitud rechazada.');return true;
   }catch(err){console.error(err);notify('No se pudo rechazar la solicitud.');return false}
@@ -2594,7 +2615,7 @@ async function handleDriverTripDecision(id,decision){
   if(!committed){notify('El coche ya no figura Libre o tiene otro viaje activo. No se aceptó la solicitud.');return true}
   const acceptedAt=trip.acceptedAt||Date.now();
   await update(ref(db,'trips/'+id),{status:'accepted',acceptedAt,updatedAt:Date.now()});
-  await update(ref(db,`tripInbox/${carId}/${id}`),{status:'accepted'});
+  await updateDriverTripInboxStatus(carId,id,'accepted');
   driverHomeMapUserMoved=false;driverHomeLastHeading=null;if(latestDriverLocation)latestDriverLocation={...latestDriverLocation,heading:null};byId('driverHomeRecenterButton')?.classList.add('hidden');driverHomePendingRouteVersion++;driverHomePendingRoute=null;driverHomePendingRouteHasDriverLeg=false;clearDriverHomePendingRouteGpsExpiry();driverHomePendingRouteTripId=null;driverHomePendingRouteLoading=false;driverHomeMap?.removeRoute('driver-home-pending-route');
   renderDriverActiveTrip({...trip,status:'accepted',acceptedAt},id);
   showView('inicio');
