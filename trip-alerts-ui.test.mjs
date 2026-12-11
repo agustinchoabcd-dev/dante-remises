@@ -244,9 +244,9 @@ test("driver GPS uses the native GNSS provider and never falls back to approxima
   assert.match(nativeLocationPlugin,/satellitesUsedInFix/);
   assert.doesNotMatch(nativeLocationPlugin,/requestLocationUpdates\(LocationManager\.NETWORK_PROVIDER/);
   assert.match(nativeLocationService,/startForeground\(NOTIFICATION_ID, notification, ServiceInfo\.FOREGROUND_SERVICE_TYPE_LOCATION\)/);
-  assert.match(nativeLocationService,/requestLocationUpdates\(LocationManager\.GPS_PROVIDER/);
+  assert.doesNotMatch(nativeLocationService,/requestLocationUpdates\(LocationManager\.GPS_PROVIDER/);\n  assert.match(nativeLocationPlugin,/Map<String, LocationListener> activeWatches/);\n  assert.match(nativeLocationPlugin,/manager\.requestLocationUpdates\(LocationManager\.GPS_PROVIDER/);\n  assert.match(nativeLocationPlugin,/notifyListeners\("location", event\)/);\n  assert.match(nativeLocationPlugin,/watchCallbackCount/);\n  assert.match(nativeLocationPlugin,/activeWatches\.size\(\)/);
   assert.match(nativeLocationService,/LocationManager\.GPS_PROVIDER\.equals\(location\.getProvider\(\)\)/);
-  assert.match(nativeLocationService,/registerGnssStatusCallback/);
+  assert.match(nativeLocationService,/registerGnssStatusCallback/);\n  assert.match(nativeLocationService,/getStartCount/);\n  assert.match(nativeLocationService,/getLastError/);
   assert.doesNotMatch(nativeLocationService,/requestLocationUpdates\(LocationManager\.NETWORK_PROVIDER/);
   assert.match(androidPatch,/android\.permission\.FOREGROUND_SERVICE_LOCATION/);
   assert.match(androidPatch,/DanteLocationForegroundService.*foregroundServiceType="location"/);
