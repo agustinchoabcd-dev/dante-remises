@@ -37,3 +37,9 @@ test("performance percentiles use interpolated medians consistently",()=>{
  assert.equal(result.p50Ms,13563.35);
  assert.equal(result.p95Ms,25515.57);
 });
+
+test("performance records preserve only allowlisted safe diagnostic strings",()=>{
+ const p=createPerformanceMonitor({exposeGlobal:false,observeLongTasks:false});
+ p.mark("gps.watch.started",{provider:"gps",code:"GPS_FIX_TIMEOUT",message:"private user text",token:"secret"});
+ assert.deepEqual(p.records[0].details,{provider:"gps",code:"GPS_FIX_TIMEOUT"});
+});
