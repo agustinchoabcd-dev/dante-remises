@@ -1,9 +1,10 @@
 const DEFAULT_LIMIT=300;
+const SAFE_STRING_DETAILS=new Set(["provider","code","errorCode","source","stage","result","status","service","component","kind","reason"]);
 function percentile(values,fraction){if(!values.length)return 0;const sorted=[...values].sort((a,b)=>a-b);const position=(sorted.length-1)*fraction;const lower=Math.floor(position),upper=Math.ceil(position);return sorted[lower]+(sorted[upper]-sorted[lower])*(position-lower)}
 export function createPerformanceMonitor({maxEntries=DEFAULT_LIMIT,exposeGlobal=true,observeLongTasks=true}={}){
  const now=()=>globalThis.performance?.now?.()??Date.now(),records=[];let observer=null;
  function push(entry){records.push(entry);if(records.length>maxEntries)records.splice(0,records.length-maxEntries);return entry}
- function safe(details){const out={};for(const [k,v] of Object.entries(details||{}))if(typeof v==="number"&&Number.isFinite(v))out[k]=v;return out}
+ function safe(details){const out={};for(const [k,v] of Object.entries(details||{})){if(typeof v==="number"&&Number.isFinite(v))out[k]=v;else if(typeof v==="string"&&SAFE_STRING_DETAILS.has(k)&&v.length<=80&&/^[A-Za-z0-9_.:/ -]+$/.test(v))out[k]=v}return out}
  function mark(name,details={}){return push({type:"mark",name:String(name),atMs:now(),details:safe(details)})}
  function record(name,start,end=now(),details={}){return push({type:"measure",name:String(name),durationMs:Math.max(0,Number(end)-Number(start)),atMs:Number(end),details:safe(details)})}
  function measure(name,fn){const start=now();let failed=0;try{return fn()}catch(error){failed=1;throw error}finally{record(name,start,now(),{failed})}}
