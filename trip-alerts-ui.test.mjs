@@ -255,6 +255,25 @@ test("driver GPS uses the native GNSS provider and never falls back to approxima
   assert.match(html,/activeNavigation\?2000:4000/);
 });
 
+test("driver GPS watch receives fixes directly from the native plugin while the foreground service preserves process lifetime",()=>{
+  assert.match(nativeLocationPlugin,/Map<String, LocationListener> activeWatches/);
+  assert.match(nativeLocationPlugin,/manager\.requestLocationUpdates\(LocationManager\.GPS_PROVIDER/);
+  assert.match(nativeLocationPlugin,/notifyListeners\("location", event\)/);
+  assert.match(nativeLocationPlugin,/watchCallbackCount/);
+  assert.match(nativeLocationPlugin,/activeWatches\.size\(\)/);
+  assert.doesNotMatch(nativeLocationService,/requestLocationUpdates\(LocationManager\.GPS_PROVIDER/);
+  assert.match(nativeLocationService,/startForeground\(NOTIFICATION_ID, notification, ServiceInfo\.FOREGROUND_SERVICE_TYPE_LOCATION\)/);
+  assert.match(nativeLocationService,/registerGnssStatusCallback/);
+});
+test("driver trip inbox updates tolerate already-processed or removed entries and record permission failures",()=>{
+  assert.match(html,/async function updateDriverTripInboxStatus\(carId,id,status\)/);
+  assert.match(html,/diagnostics\.mark\('firebase\.tripInbox\.update\.start'/);
+  assert.match(html,/current\.status===status/);
+  assert.match(html,/!current\|\|current\.status===status/);
+  assert.match(html,/firebase\.tripInbox\.update\.error/);
+  assert.match(html,/updateDriverTripInboxStatus\(carId,id,'accepted'\)/);
+  assert.match(html,/updateDriverTripInboxStatus\(carId,id,'rejected'\)/);
+});
 test("stage-one preview refreshes with smaller GPS movement and keeps its micropause", () => {
   assert.match(html,/driverHomeDistanceMeters\(driverHomePendingRouteLastLocation,routeLocation\)>25/);
   assert.match(html,/now-driverHomePendingRouteLastAttemptAt<10000/);
