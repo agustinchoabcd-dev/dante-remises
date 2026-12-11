@@ -24,12 +24,20 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @CapacitorPlugin(name = "DantePreciseLocation")
 public class DantePreciseLocationPlugin extends Plugin {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final Map<String, Boolean> activeWatches = new ConcurrentHashMap<>();
-    private static volatile DantePreciseLocationPlugin activePlugin;
+    private final Map<String, LocationListener> activeWatches = new ConcurrentHashMap<>();
+
+    private static volatile Location lastLocation;
     private static volatile int lastSatellitesInView = -1;
     private static volatile int lastSatellitesUsed = -1;
     private static volatile double lastMeanCn0DbHz = 0d;
     private static volatile long lastGnssStatusAt = 0L;
+    private static volatile int watchCallbackCount = 0;
+    private static volatile long lastWatchCallbackAt = 0L;
+    private static volatile double lastWatchAccuracyMeters = -1d;
+    private static volatile String lastWatchProvider = "unknown";
+    private static volatile String lastWatchError = "";
+    private static volatile int watchStartCount = 0;
+    private static volatile int watchStartErrorCount = 0;
 
     private LocationManager locationManager() {
         return (LocationManager) getContext().getSystemService(Context.LOCATION_SERVICE);
@@ -38,6 +46,18 @@ public class DantePreciseLocationPlugin extends Plugin {
     private boolean hasFinePermission() {
         return ContextCompat.checkSelfPermission(getContext(), Manifest.permission.ACCESS_FINE_LOCATION)
             == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private static void updateLastLocation(Location location, boolean fromWatch) {
+        if (location == null) return;
+        lastLocation = new Location(location);
+        if (fromWatch) {
+            watchCallbackCount++;
+            lastWatchCallbackAt = System.currentTimeMillis();
+            lastWatchAccuracyMeters = location.hasAccuracy() ? (double) location.getAccuracy() : -1d;
+            lastWatchProvider = location.getProvider() == null ? "unknown" : location.getProvider();
+            lastWatchError = "";
+        }
     }
 
     private static JSObject position(Location location) {
@@ -70,7 +90,10 @@ public class DantePreciseLocationPlugin extends Plugin {
         for (int i = 0; i < inView; i++) {
             if (status.usedInFix(i)) used++;
             float cn0 = status.getCn0DbHz(i);
-            if (cn0 > 0f) { cn0Total += cn0; cn0Count++; }
+            if (cn0 > 0f) {
+                cn0Total += cn0;
+                cn0Count++;
+            }
         }
         lastSatellitesInView = inView;
         lastSatellitesUsed = used;
@@ -78,29 +101,17 @@ public class DantePreciseLocationPlugin extends Plugin {
         lastGnssStatusAt = System.currentTimeMillis();
     }
 
-    static void onServiceLocation(Location location) {
-        DantePreciseLocationPlugin plugin = activePlugin;
-        if (plugin == null || location == null) return;
-        for (String watchId : plugin.activeWatches.keySet()) {
-            JSObject event = new JSObject();
-            event.put("watchId", watchId);
-            event.put("position", position(location));
-            plugin.notifyListeners("location", event);
+    private String providerError(LocationManager manager) {
+        if (!hasFinePermission()) return "PRECISE_LOCATION_PERMISSION_REQUIRED";
+        if (manager == null || !getContext().getPackageManager().hasSystemFeature(PackageManager.FEATURE_LOCATION_GPS)) {
+            return "GPS_HARDWARE_UNAVAILABLE";
         }
-    }
-
-    static void onServiceError(String code, String message) {
-        DantePreciseLocationPlugin plugin = activePlugin;
-        if (plugin == null) return;
-        for (String watchId : plugin.activeWatches.keySet()) {
-            JSObject event = new JSObject();
-            event.put("watchId", watchId);
-            event.put("code", code);
-            event.put("message", message == null ? code : message);
-            plugin.notifyListeners("error", event);
+        try {
+            if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) return "GPS_PROVIDER_DISABLED";
+        } catch (Exception ignored) {
+            return "GPS_PROVIDER_UNAVAILABLE";
         }
-        plugin.activeWatches.clear();
-        activePlugin = null;
+        return null;
     }
 
     @PluginMethod
@@ -120,24 +131,30 @@ public class DantePreciseLocationPlugin extends Plugin {
         result.put("gpsProviderEnabled", gpsEnabled);
         result.put("networkProviderEnabled", networkEnabled);
         result.put("trackingServiceActive", DanteLocationForegroundService.isRunning());
+        result.put("trackingServiceStartCount", DanteLocationForegroundService.getStartCount());
+        result.put("trackingServiceCommandCount", DanteLocationForegroundService.getCommandCount());
+        result.put("trackingServiceGnssStatusRegistered", DanteLocationForegroundService.isGnssStatusRegistered());
+        result.put("trackingServiceLastError", DanteLocationForegroundService.getLastError());
+        result.put("activeWatchCount", activeWatches.size());
+        result.put("watchStartCount", watchStartCount);
+        result.put("watchStartErrorCount", watchStartErrorCount);
+        result.put("watchCallbackCount", watchCallbackCount);
+        result.put("lastWatchCallbackAgeMs", lastWatchCallbackAt > 0L ? Math.max(0L, System.currentTimeMillis() - lastWatchCallbackAt) : -1L);
+        result.put("lastWatchAccuracyMeters", lastWatchAccuracyMeters);
+        result.put("lastWatchProvider", lastWatchProvider);
+        result.put("lastWatchError", lastWatchError);
         result.put("satellitesInView", lastSatellitesInView);
         result.put("satellitesUsedInFix", lastSatellitesUsed);
         result.put("meanCn0DbHz", lastMeanCn0DbHz);
         result.put("gnssStatusAgeMs", lastGnssStatusAt > 0 ? Math.max(0L, System.currentTimeMillis() - lastGnssStatusAt) : -1L);
-        Location last = DanteLocationForegroundService.getLastLocation();
+        Location last = lastLocation;
+        if (last == null && manager != null && hasFinePermission()) {
+            try { last = manager.getLastKnownLocation(LocationManager.GPS_PROVIDER); } catch (Exception ignored) {}
+        }
         if (last != null) {
             result.put("lastFixProvider", last.getProvider() == null ? "unknown" : last.getProvider());
             result.put("lastFixAccuracyMeters", last.hasAccuracy() ? (double) last.getAccuracy() : -1d);
             result.put("lastFixAgeMs", Math.max(0L, System.currentTimeMillis() - last.getTime()));
-        } else if (manager != null && hasFinePermission()) {
-            try {
-                Location lastGps = manager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-                if (lastGps != null) {
-                    result.put("lastFixProvider", lastGps.getProvider() == null ? "unknown" : lastGps.getProvider());
-                    result.put("lastFixAccuracyMeters", lastGps.hasAccuracy() ? (double) lastGps.getAccuracy() : -1d);
-                    result.put("lastFixAgeMs", Math.max(0L, System.currentTimeMillis() - lastGps.getTime()));
-                }
-            } catch (Exception ignored) {}
         }
         call.resolve(result);
     }
@@ -155,17 +172,6 @@ public class DantePreciseLocationPlugin extends Plugin {
         new SingleFixRequest(call, manager, timeoutMs).start();
     }
 
-    private String providerError(LocationManager manager) {
-        if (!hasFinePermission()) return "PRECISE_LOCATION_PERMISSION_REQUIRED";
-        if (manager == null || !getContext().getPackageManager().hasSystemFeature(PackageManager.FEATURE_LOCATION_GPS)) return "GPS_HARDWARE_UNAVAILABLE";
-        try {
-            if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) return "GPS_PROVIDER_DISABLED";
-        } catch (Exception ignored) {
-            return "GPS_PROVIDER_UNAVAILABLE";
-        }
-        return null;
-    }
-
     private final class SingleFixRequest {
         private final PluginCall call;
         private final LocationManager manager;
@@ -178,6 +184,7 @@ public class DantePreciseLocationPlugin extends Plugin {
         private final LocationListener listener = new LocationListener() {
             @Override public void onLocationChanged(Location location) {
                 if (location == null || finished.get() || !LocationManager.GPS_PROVIDER.equals(location.getProvider())) return;
+                updateLastLocation(location, false);
                 if (best == null || !best.hasAccuracy() || (location.hasAccuracy() && location.getAccuracy() < best.getAccuracy())) best = location;
                 if (location.hasAccuracy() && location.getAccuracy() <= 25f) finish();
             }
@@ -240,17 +247,48 @@ public class DantePreciseLocationPlugin extends Plugin {
             call.reject(problem + ": no se puede iniciar el seguimiento GNSS.");
             return;
         }
+        stopWatchInternal(watchId);
         Integer requestedInterval = call.getInt("intervalMs");
         long intervalMs = Math.max(1000L, Math.min(10000L, requestedInterval == null ? 2000L : requestedInterval.longValue()));
-        activePlugin = this;
-        activeWatches.put(watchId, Boolean.TRUE);
+        LocationListener listener = new LocationListener() {
+            @Override public void onLocationChanged(Location location) {
+                if (location == null || !activeWatches.containsKey(watchId)) return;
+                if (!LocationManager.GPS_PROVIDER.equals(location.getProvider())) return;
+                updateLastLocation(location, true);
+                JSObject event = new JSObject();
+                event.put("watchId", watchId);
+                event.put("position", position(location));
+                notifyListeners("location", event);
+            }
+            @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+            @Override public void onProviderEnabled(String provider) {}
+            @Override public void onProviderDisabled(String provider) {
+                lastWatchError = "GPS_PROVIDER_DISABLED";
+                JSObject event = new JSObject();
+                event.put("watchId", watchId);
+                event.put("code", "GPS_PROVIDER_DISABLED");
+                event.put("message", "El proveedor GPS del dispositivo fue desactivado.");
+                notifyListeners("error", event);
+                stopWatchInternal(watchId);
+            }
+        };
+        activeWatches.put(watchId, listener);
         try {
             DanteLocationForegroundService.start(getContext(), intervalMs);
+            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, intervalMs, 0f, listener, Looper.getMainLooper());
+            watchStartCount++;
+            lastWatchError = "";
             call.resolve();
+        } catch (SecurityException error) {
+            watchStartErrorCount++;
+            lastWatchError = "PRECISE_LOCATION_PERMISSION_REQUIRED";
+            stopWatchInternal(watchId);
+            call.reject("PRECISE_LOCATION_PERMISSION_REQUIRED");
         } catch (Exception error) {
-            activeWatches.remove(watchId);
-            if (activeWatches.isEmpty()) activePlugin = null;
-            call.reject("GPS_FOREGROUND_SERVICE_START_FAILED: " + String.valueOf(error.getMessage()));
+            watchStartErrorCount++;
+            lastWatchError = "GPS_PROVIDER_UNAVAILABLE";
+            stopWatchInternal(watchId);
+            call.reject("GPS_PROVIDER_UNAVAILABLE: " + String.valueOf(error.getMessage()));
         }
     }
 
@@ -262,10 +300,9 @@ public class DantePreciseLocationPlugin extends Plugin {
     }
 
     private void stopWatchInternal(String watchId) {
-        activeWatches.remove(watchId);
-        if (activeWatches.isEmpty()) {
-            activePlugin = null;
-            DanteLocationForegroundService.stop(getContext());
-        }
+        LocationListener listener = activeWatches.remove(watchId);
+        if (listener == null) return;
+        try { locationManager().removeUpdates(listener); } catch (Exception ignored) {}
+        if (activeWatches.isEmpty()) DanteLocationForegroundService.stop(getContext());
     }
 }
