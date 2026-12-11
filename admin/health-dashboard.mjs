@@ -135,9 +135,11 @@ export function refreshDiagnosticReportData(report,{events=[],capacity=500,pendi
   if(sync)Object.assign(sync,{status:String(syncStatus||"unknown"),pendingEvents:pending,lastUploadAt,lastError:String(syncError||""),lastAttempt});
   const queueCheck=Array.isArray(report.checks)?report.checks.find(item=>item?.label==="Cola de diagnósticos"):null;
   if(queueCheck){
-    const queueWarn=pending>=20||(pending>0&&String(syncStatus||"unknown")!=="ok");
-    queueCheck.status=queueWarn?"warn":"good";
-    queueCheck.detail=pending===0?"No hay eventos pendientes informados.":pending+" eventos pendientes · última sincronización: "+String(syncStatus||"desconocido")+".";
+    const syncValue=String(syncStatus||"unknown");
+    const syncFailure=/^http_[45]\d\d$/.test(syncValue);
+    const queueWarn=pending>=20||(pending>0&&syncValue!=="ok");
+    queueCheck.status=syncFailure?"bad":queueWarn?"warn":"good";
+    queueCheck.detail=pending===0?"No hay eventos pendientes informados.":pending+" eventos pendientes · última sincronización: "+syncValue+(syncError?" · "+String(syncError).slice(0,120):"")+".";
   }
   report.recentDiagnosticEvents=retained;
   report.diagnosticErrors=summarizeDiagnosticErrors(retained);
@@ -154,8 +156,10 @@ export function summarizeHealthReports(reports = {}, checks = []) {
   const checkWarnings=checkList.filter(item=>item?.status==="warn");
   const pending=Math.max(0,Number(reports.firebase?.data?.diagnosticsSync?.pendingEvents)||0);
   const syncStatus=String(reports.firebase?.data?.diagnosticsSync?.status||"unknown");
-  const pendingWarning=pending>=20||(pending>0&&syncStatus!=="ok");
-  const failures=sectionFailures.length+checkFailures.length;
+  const syncFailure=/^http_[45]\d\d$/.test(syncStatus);
+  const pendingWarning=!syncFailure&&(pending>=20||(pending>0&&syncStatus!=="ok"));
+  const hasQueueCheck=checkList.some(item=>item?.label==="Cola de diagnósticos");
+  const failures=sectionFailures.length+checkFailures.length+(syncFailure&&!hasQueueCheck?1:0);
   const warnings=sectionWarnings.length+checkWarnings.length+(pendingWarning?1:0);
   const status=failures?"bad":warnings?"warn":"good";
   return {
@@ -403,6 +407,53 @@ export async function runLocalChecks(doc,content) {
     const errorLabel=permissionDenied?"permiso denegado":servicesDisabled?"servicio de ubicación desactivado":timedOut?"tiempo de espera agotado":rawCode==="GPS_PROVIDER_DISABLED"?"proveedor GPS desactivado":rawCode==="GPS_HARDWARE_UNAVAILABLE"?"hardware GPS no disponible":rawCode==="GPS_FIX_TIMEOUT"?"sin fijación GNSS dentro del tiempo límite":rawCode==="NON_GNSS_PROVIDER"?"proveedor no GNSS":String(error?.name||"Error");
     checks.push({label:"Prueba GPS real",status:"bad",detail:"No se obtuvo posición en "+Math.round(elapsedMs)+" ms · "+errorLabel+" · "+(Number(error?.attemptCount)||0)+" intentos · "+(Number(error?.sampleCount)||0)+" muestras · "+(Number(error?.staleSampleCount)||0)+" descartadas por antigüedad · código "+(rawCode||"sin código")+satelliteDetail+(gnssDiagnostics?.trackingServiceActive?" · servicio GNSS en primer plano activo":"")});
   }
+  try {
+    const latestNative = await getLocationDiagnostics();
+    if (latestNative?.native === true) {
+      locationDiagnostics = latestNative;
+      const gpsReady = latestNative.hasGpsHardware === true && latestNative.gpsProviderEnabled === true && latestNative.finePermission === true;
+      const satelliteCount = Number(latestNative.satellitesUsedInFix), satelliteView = Number(latestNative.satellitesInView);
+      const satelliteDetail = Number.isFinite(satelliteView) && satelliteView >= 0
+        ? " · satélites GNSS usados/vistos: " + (Number.isFinite(satelliteCount) && satelliteCount >= 0 ? satelliteCount : "?") + "/" + satelliteView
+        : " · satélites GNSS: aún sin telemetría";
+      const lastFixAccuracy = Number(latestNative.lastFixAccuracyMeters);
+      const lastFixDetail = Number.isFinite(lastFixAccuracy) && lastFixAccuracy > 0
+        ? " · última fijación GPS: ±" + Math.round(lastFixAccuracy) + " m"
+        : " · sin fijación GPS almacenada";
+      const serviceDetail = " · servicio en primer plano: " + (latestNative.trackingServiceActive ? "activo" : "inactivo")
+        + " · watches nativos: " + Number(latestNative.activeWatchCount || 0)
+        + " · callbacks GPS: " + Number(latestNative.watchCallbackCount || 0)
+        + " · último callback hace " + (Number(latestNative.lastWatchCallbackAgeMs) >= 0 ? Math.round(Number(latestNative.lastWatchCallbackAgeMs)) + " ms" : "sin dato")
+        + " · error de servicio: " + String(latestNative.trackingServiceLastError || latestNative.lastWatchError || "ninguno");
+      const providerDetail = "GNSS: " + (latestNative.hasGpsHardware ? "hardware presente" : "hardware no detectado")
+        + " · proveedor GPS: " + (latestNative.gpsProviderEnabled ? "activado" : "desactivado")
+        + " · permiso preciso: " + (latestNative.finePermission ? "concedido" : "no concedido")
+        + " · proveedor de red: " + (latestNative.networkProviderEnabled ? "disponible" : "no disponible")
+        + satelliteDetail + lastFixDetail + serviceDetail;
+      const providerCheck = checks.find(item => item.label === "Proveedor GPS GNSS del dispositivo");
+      if (providerCheck) {
+        providerCheck.status = gpsReady ? "good" : "bad";
+        providerCheck.detail = providerDetail;
+      }
+      const activeWatchCount = Number(latestNative.activeWatchCount || 0);
+      const callbackCount = Number(latestNative.watchCallbackCount || 0);
+      const callbackAge = Number(latestNative.lastWatchCallbackAgeMs);
+      const trackingStatus = activeWatchCount === 0 ? "neutral"
+        : !latestNative.trackingServiceActive ? "bad"
+        : callbackCount === 0 || !Number.isFinite(callbackAge) || callbackAge > 30000 ? "warn" : "good";
+      checks.push({
+        label: "Seguimiento continuo GPS nativo",
+        status: trackingStatus,
+        detail: "Servicio " + (latestNative.trackingServiceActive ? "activo" : "inactivo")
+          + " · watches " + activeWatchCount
+          + " · callbacks recibidos " + callbackCount
+          + " · último callback " + (Number.isFinite(callbackAge) && callbackAge >= 0 ? Math.round(callbackAge) + " ms" : "sin dato")
+          + " · inicios correctos " + Number(latestNative.watchStartCount || 0)
+          + " · errores de inicio " + Number(latestNative.watchStartErrorCount || 0)
+          + " · " + String(latestNative.trackingServiceLastError || latestNative.lastWatchError || "sin error nativo")
+      });
+    }
+  } catch {}
   const mapReady=!!win.DanteMap;
   const mapBackend=String(win.DANTE_MAP_ENGINE_LAST_USED||win.DanteMap?.backendPreference||"desconocido");
   const mapTokenConfigured=win.DanteMap?.tokenConfigured===true;
@@ -411,8 +462,10 @@ export async function runLocalChecks(doc,content) {
   checks.push({label:"Firebase RTDB",status:firebase===true?"good":firebase===false?"bad":"warn",detail:firebase===true?"Conexión confirmada en el último informe.":firebase===false?"El último informe indica desconexión.":"No hay dato suficiente en el informe actual."});
   const pending=Number(reports.firebase?.data?.diagnosticsSync?.pendingEvents)||0;
   const syncStatus=String(reports.firebase?.data?.diagnosticsSync?.status||"unknown");
+  const syncError=String(reports.firebase?.data?.diagnosticsSync?.lastError||"");
+  const syncFailure=/^http_[45]\d\d$/.test(syncStatus);
   const queueWarn=pending>=20||(pending>0&&syncStatus!=="ok");
-  checks.push({label:"Cola de diagnósticos",status:queueWarn?"warn":"good",detail:pending>0?pending+" eventos pendientes · última sincronización: "+syncStatus+".":"No hay eventos pendientes informados."});
+  checks.push({label:"Cola de diagnósticos",status:syncFailure?"bad":queueWarn?"warn":"good",detail:pending>0?pending+" eventos pendientes · última sincronización: "+syncStatus+(syncError?" · "+syncError.slice(0,120):"")+".":"No hay eventos pendientes informados."});
   return checks;
 }
 export function renderChecks(content,checks) {
