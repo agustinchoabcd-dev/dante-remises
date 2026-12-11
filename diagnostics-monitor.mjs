@@ -18,14 +18,23 @@ const ALLOWED_TYPES = new Set([
   "js.error", "js.unhandled_rejection",
   "ui.click", "ui.change", "ui.submit", "ui.view", "ui.render", "ui.action",
   "network.fetch.start", "network.fetch.end", "network.fetch.error", "network.online", "network.offline",
-  "performance.longtask", "map.error", "console.log", "console.info", "console.debug", "console.error", "console.warn", "app.lifecycle", "firebase.operation"
+  "performance.longtask", "map.error", "console.log", "console.info", "console.debug", "console.error", "console.warn", "app.lifecycle", "firebase.operation",
+  "gps.watch.lifecycle", "gps.fix.received",
+  "firebase.driverLocation.write.start", "firebase.driverLocation.write.success", "firebase.driverLocation.write.error",
+  "firebase.driverLocations.listener.attached", "firebase.driverLocations.snapshot", "firebase.driverLocations.error",
+  "map.driver.marker.add", "map.driver.marker.update", "map.driver.marker.remove", "map.driver.marker.skipped",
+  "firebase.tripInbox.update.start", "firebase.tripInbox.update.success", "firebase.tripInbox.update.error"
 ]);
 const ALLOWED_DETAILS = new Set([
   "phase", "code", "name", "children", "carId", "status", "online",
   "connected", "role", "elapsedMs", "count", "authenticated",
   "summary", "networkOnline", "ready", "durationMs", "line", "column", "source", "bytes", "kind", "profilePresent", "vehiclePresent",
   "seq", "target", "tag", "view", "action", "service", "method", "statusCode", "ok", "errorType", "component", "sourceId", "eventType", "event", "state", "result",
-  "status", "accepted", "registered", "provider", "originAvailable", "destinationAvailable", "errorCode", "errorMessage"
+  "status", "accepted", "registered", "provider", "originAvailable", "destinationAvailable", "errorCode", "errorMessage",
+  "kind", "reason", "locationAvailable", "accuracyMeters", "ageMs", "activeWatchCount", "watchCallbackCount",
+  "watchStartCount", "watchStartErrorCount", "lastWatchCallbackAgeMs", "trackingServiceActive",
+  "trackingServiceStartCount", "trackingServiceCommandCount", "trackingServiceGnssStatusRegistered",
+  "trackingServiceLastError", "lastWatchProvider", "lastWatchError", "action"
 ]);
 
 function cleanDetails(value) {
@@ -198,8 +207,17 @@ export function createDiagnosticsMonitor({
         attempt.httpStatus = Number.isFinite(Number(response?.status)) ? Number(response.status) : null;
         attempt.stage = "response";
         if (!response?.ok) {
+          let serverError = "";
+          try {
+            const errorResponse = typeof response.clone === "function" ? response.clone() : response;
+            const payload = await errorResponse.json();
+            const raw = String(payload?.error || payload?.message || "");
+            serverError = raw.replace(/[^A-Za-z0-9_.: -]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 100);
+          } catch {}
           lastUploadStatus = "http_" + String(response?.status ?? "unknown");
-          lastUploadError = "HTTP " + String(response?.status ?? "desconocido");
+          attempt.errorName = "HttpError";
+          attempt.errorMessage = serverError;
+          lastUploadError = ("HTTP " + String(response?.status ?? "desconocido") + (serverError ? ": " + serverError : "")).slice(0, 140);
           retryDelayMs = Math.min(60_000, Math.max(1500, retryDelayMs * 2));
           return false;
         }
@@ -277,7 +295,7 @@ export function createDiagnosticsMonitor({
     sessionId,
     startedAt,
     snapshot: () => events.map(event => ({ ...event, details: { ...event.details } })),
-    get pendingCount() { return Math.max(0, revision - uploadedRevision); },
+    get pendingCount() { return events.reduce((count, event) => count + (event.seq > uploadedRevision ? 1 : 0), 0); },
     get maxEvents() { return MAX_EVENTS; },
     get syncStatus() { return lastUploadStatus; },
     get syncError() { return lastUploadError; },
