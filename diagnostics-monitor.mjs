@@ -46,9 +46,9 @@ function cleanDetails(value) {
     else if (typeof raw === "number" && Number.isFinite(raw)) clean[key] = Math.max(0, Math.min(raw, 10_000_000));
     else if (typeof raw === "string") {
       const text = raw.slice(0, key === "summary" || key === "errorMessage" ? 120 : key === "errorCode" ? 80 : 64);
-      if (key === "errorMessage" && /^[A-Za-z0-9_.:,|+ /()-]*$/.test(text)) clean[key] = text;
+      if (key === "errorMessage" && /^[\\p{L}\\p{N}_.:,|+ /()-]*$/.test(text)) clean[key] = text;
       else if (key === "errorCode" && /^[A-Za-z0-9_./-]*$/.test(text)) clean[key] = text;
-      else if (/^[A-Za-z0-9_.:,|+ -]*$/.test(text)) clean[key] = text;
+      else if (/^[\\p{L}\\p{N}_.:,|+ -]*$/.test(text)) clean[key] = text;
     }
   }
   return clean;
