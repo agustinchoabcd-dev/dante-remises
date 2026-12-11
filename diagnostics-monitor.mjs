@@ -46,9 +46,9 @@ function cleanDetails(value) {
     else if (typeof raw === "number" && Number.isFinite(raw)) clean[key] = Math.max(0, Math.min(raw, 10_000_000));
     else if (typeof raw === "string") {
       const text = raw.slice(0, key === "summary" || key === "errorMessage" ? 120 : key === "errorCode" ? 80 : 64);
-      if (key === "errorMessage" && /^[\\p{L}\\p{N}_.:,|+ /()-]*$/.test(text)) clean[key] = text;
+      if (key === "errorMessage" && /^[\p{L}\p{N}_.:,|+ /()-]*$/u.test(text)) clean[key] = text;
       else if (key === "errorCode" && /^[A-Za-z0-9_./-]*$/.test(text)) clean[key] = text;
-      else if (/^[\\p{L}\\p{N}_.:,|+ -]*$/.test(text)) clean[key] = text;
+      else if (/^[\p{L}\p{N}_.:,|+ -]*$/u.test(text)) clean[key] = text;
     }
   }
   return clean;
@@ -212,7 +212,7 @@ export function createDiagnosticsMonitor({
             const errorResponse = typeof response.clone === "function" ? response.clone() : response;
             const payload = await errorResponse.json();
             const raw = String(payload?.error || payload?.message || "");
-            serverError = raw.replace(/[^A-Za-z0-9_.: -]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 100);
+            serverError = raw.replace(/[^A-Za-z0-9_.: -]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
           } catch {}
           lastUploadStatus = "http_" + String(response?.status ?? "unknown");
           attempt.errorName = "HttpError";
