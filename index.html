@@ -2297,7 +2297,8 @@ async function startDriverGps(){
    const servicesDisabled=(isNativePluginError&&(normalizedCode===7||normalizedCode===17))||/disabled|not enabled|services.*off|gps.*off/i.test(message);
    const timedOut=(isNativePluginError&&normalizedCode===10)||error?.code===3;
    perf.mark('gps.watch.error',{code:normalizedCode});
-   diagnostics.mark('gps.watch.error',{code:nativeErrorCode,normalizedCode,message:message.slice(0,160)});
+   diagnostics.mark('gps.watch.error',{code:nativeErrorCode,errorCode:String(normalizedCode),errorMessage:message.slice(0,120)});
+    diagnostics.mark('gps.watch.lifecycle',{phase:'error',provider:'gps',code:nativeErrorCode});
    if(byId('driverGpsStatus')){
     byId('driverGpsStatus').textContent=permissionDenied
      ?'Permiso de ubicación precisa denegado. Habilitalo en Ajustes de Android.'
@@ -2324,10 +2325,12 @@ async function startDriverGps(){
    return;
   }
   driverLocationWriteAt=0;
-  perf.mark('gps.watch.started',{intervalMs:watchOptions.interval,maximumAgeMs:watchOptions.maximumAge,provider:isNativePlatform()?'gps':'browser'});
+  perf.mark('gps.watch.handle_created',{intervalMs:watchOptions.interval,maximumAgeMs:watchOptions.maximumAge,provider:isNativePlatform()?'gps':'browser'});
+   diagnostics.mark('gps.watch.lifecycle',{phase:'js_handle_created',provider:isNativePlatform()?'gps':'browser'});
  }catch(error){
   driverWatchId=null;
   perf.mark('gps.watch.start.error',{});
+   diagnostics.mark('gps.watch.lifecycle',{phase:'start_error',code:String(error?.code||error?.name||'UNKNOWN')});
   if(byId('driverGpsStatus'))byId('driverGpsStatus').textContent='No se pudo iniciar GPS. Comprobá permisos y ubicación del dispositivo.';
   console.warn('No se pudo iniciar el seguimiento GPS:',error);
   scheduleDriverGpsRetry(gpsUid,gpsRole);
