@@ -19,7 +19,7 @@ const ALLOWED_TYPES = new Set([
   "ui.click", "ui.change", "ui.submit", "ui.view", "ui.render", "ui.action",
   "network.fetch.start", "network.fetch.end", "network.fetch.error", "network.online", "network.offline",
   "performance.longtask", "map.error", "console.log", "console.info", "console.debug", "console.error", "console.warn", "app.lifecycle", "firebase.operation",
-  "gps.watch.lifecycle", "gps.fix.received",
+  "gps.watch.lifecycle", "gps.watch.error", "gps.fix.received",
   "firebase.driverLocation.write.start", "firebase.driverLocation.write.success", "firebase.driverLocation.write.error",
   "firebase.driverLocations.listener.attached", "firebase.driverLocations.snapshot", "firebase.driverLocations.error",
   "map.driver.marker.add", "map.driver.marker.update", "map.driver.marker.remove", "map.driver.marker.skipped",
