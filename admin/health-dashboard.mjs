@@ -62,7 +62,7 @@ export function summarizeGpsMeasurements(records = [], currentTracking = null) {
   const manualAccuracy=Number(latest?.details?.accuracyMeters);
   const manualFailed=Number(latest?.details?.failed)===1;
   const manualQuality=Number.isFinite(manualAccuracy)&&manualAccuracy>0?(manualAccuracy<=25?"Alta":manualAccuracy<=75?"Media":manualAccuracy<=150?"Baja":"Inaceptable"):"Sin dato";
-  const manualStatus=manualFailed?"bad":manualQuality==="Alta"?"good":manualQuality==="Media"?"warn":manualQuality==="Baja"?"warn":"neutral";
+  const manualStatus=manualFailed?"bad":manualQuality==="Alta"?"good":manualQuality==="Media"?"warn":manualQuality==="Baja"?"warn":manualQuality==="Inaceptable"?"bad":"neutral";
   const tracking=currentTracking&&typeof currentTracking==="object"?{
     watchActive:currentTracking.watchActive===true,
     wantsOnline:currentTracking.wantsOnline===true,
