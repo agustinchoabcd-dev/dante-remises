@@ -237,7 +237,7 @@ test("driver GPS uses high-accuracy fused location while the foreground service 
   assert.doesNotMatch(nativeBridge,/DantePreciseLocation\.startWatch\(/);
   assert.match(nativeLocationPlugin,/LocationManager\.GPS_PROVIDER/);
   assert.match(nativeLocationPlugin,/hasSystemFeature\(PackageManager\.FEATURE_LOCATION_GPS\)/);
-  assert.match(nativeLocationPlugin,/DanteLocationForegroundService\.startTrackingService/);
+  assert.match(nativeLocationPlugin,/DanteLocationForegroundService\.start\(getContext\(\), intervalMs\)/);
   assert.match(nativeLocationPlugin,/DanteLocationForegroundService\.start\(getContext\(\), intervalMs\)/);
   assert.match(nativeLocationPlugin,/startTrackingService\(PluginCall call\)/);
   assert.match(nativeLocationPlugin,/stopTrackingService\(PluginCall call\)/);
