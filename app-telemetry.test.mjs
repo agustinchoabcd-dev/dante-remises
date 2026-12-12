@@ -129,6 +129,22 @@ test("captures structured Mapbox runtime errors with redacted details",()=>{
  stop();
 });
 
+test("retains a safe fallback and original source location for message-less Mapbox errors",()=>{
+ const runtime=fakeRuntime();const events=[];
+ const stop=installAppTelemetry({runtime,monitor:{mark:(type,details)=>events.push({type,details})}});
+ runtime.listeners["dante-map-error"]?.({detail:{
+   errorName:"Error",errorMessage:"",eventType:"error",
+   source:"mapbox-gl.js",line:213,column:7
+ }});
+ const event=events[0];
+ assert.equal(event.type,"map.error");
+ assert.match(event.details.errorMessage,/Mapbox emitted an error without a message/);
+ assert.equal(event.details.source,"mapbox-gl.js");
+ assert.equal(event.details.line,213);
+ assert.equal(event.details.column,7);
+ stop();
+});
+
 test("captures useful redacted context from string-only console errors",()=>{
  const runtime=fakeRuntime();const events=[];
  const stop=installAppTelemetry({runtime,monitor:{mark:(type,details)=>events.push({type,details})}});
