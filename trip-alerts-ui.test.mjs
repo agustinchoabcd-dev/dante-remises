@@ -225,44 +225,36 @@ test("preview splits a complete route into ordered legs and replaces provider le
   assert.deepEqual(Array.from(normalized.legs[1].geometry.coordinates.at(-1)),[0.02,0.01]);
 });
 
-test("driver GPS uses the native GNSS provider and never falls back to approximate network location", () => {
+test("driver GPS uses high-accuracy fused location while the foreground service preserves background execution", () => {
   assert.match(nativeBridge,/registerPlugin\("DantePreciseLocation"\)/);
-  assert.match(nativeBridge,/DantePreciseLocation\.getCurrentPosition\(/);
-  assert.match(nativeBridge,/DantePreciseLocation\.startWatch\(\{ watchId: localId, intervalMs: options\.interval \?\? 2000 \}\)/);
-  assert.match(nativeBridge,/DantePreciseLocation\.stopWatch\(/);
+  assert.match(nativeBridge,/Geolocation\.getCurrentPosition\(/);
+  assert.match(nativeBridge,/Geolocation\.watchPosition\(/);
+  assert.match(nativeBridge,/enableLocationFallback: options\.enableLocationFallback \?\? true/);
+  assert.match(nativeBridge,/DantePreciseLocation\.startTrackingService\(/);
+  assert.match(nativeBridge,/DantePreciseLocation\.stopTrackingService\(/);
   assert.match(nativeBridge,/DantePreciseLocation\.getDiagnostics\(\)/);
-  assert.match(nativeBridge,/current\.location === "granted"/);
-  const precisePermission=nativeBridge.match(/export async function requestPreciseLocationPermission\(\)\s*\{[\s\S]*?\n\}/)?.[0]||"";
-  assert.match(precisePermission,/Geolocation\.checkPermissions\(\)/);
-  assert.match(precisePermission,/requestPermissions\(\{ permissions: \["location"\] \}\)/);
-  assert.match(precisePermission,/return requested\.location === "granted"/);
-  assert.doesNotMatch(precisePermission,/coarseLocation/);
+  assert.match(nativeBridge,/watchCallbackCount/);
+  assert.doesNotMatch(nativeBridge,/DantePreciseLocation\.startWatch\(/);
   assert.match(nativeLocationPlugin,/LocationManager\.GPS_PROVIDER/);
   assert.match(nativeLocationPlugin,/hasSystemFeature\(PackageManager\.FEATURE_LOCATION_GPS\)/);
+  assert.match(nativeLocationPlugin,/DanteLocationForegroundService\.startTrackingService/);
   assert.match(nativeLocationPlugin,/DanteLocationForegroundService\.start\(getContext\(\), intervalMs\)/);
-  assert.match(nativeLocationPlugin,/location\.getProvider\(\)/);
+  assert.match(nativeLocationPlugin,/startTrackingService\(PluginCall call\)/);
+  assert.match(nativeLocationPlugin,/stopTrackingService\(PluginCall call\)/);
   assert.match(nativeLocationPlugin,/satellitesUsedInFix/);
   assert.doesNotMatch(nativeLocationPlugin,/requestLocationUpdates\(LocationManager\.NETWORK_PROVIDER/);
   assert.match(nativeLocationService,/startForeground\(NOTIFICATION_ID, notification, ServiceInfo\.FOREGROUND_SERVICE_TYPE_LOCATION\)/);
-  assert.doesNotMatch(nativeLocationService,/requestLocationUpdates\(LocationManager\.GPS_PROVIDER/);
-  assert.match(nativeLocationPlugin,/Map<String, LocationListener> activeWatches/);
-  assert.match(nativeLocationPlugin,/manager\.requestLocationUpdates\(LocationManager\.GPS_PROVIDER/);
-  assert.match(nativeLocationPlugin,/notifyListeners\("location", event\)/);
-  assert.match(nativeLocationPlugin,/watchCallbackCount/);
-  assert.match(nativeLocationPlugin,/activeWatches\.size\(\)/);
   assert.match(nativeLocationService,/DantePreciseLocationPlugin\.updateGnssStatus\(status\)/);
   assert.match(nativeLocationService,/registerGnssStatusCallback/);
-  assert.match(nativeLocationService,/getStartCount/);
-  assert.match(nativeLocationService,/getLastError/);
-  assert.doesNotMatch(nativeLocationService,/requestLocationUpdates\(LocationManager\.NETWORK_PROVIDER/);
   assert.match(androidPatch,/android\.permission\.FOREGROUND_SERVICE_LOCATION/);
   assert.match(androidPatch,/DanteLocationForegroundService.*foregroundServiceType="location"/);
   assert.match(html,/requestPreciseLocationPermission\(\)/);
-  assert.match(html,/maximumAge:0,timeout:60000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:false/);
+  assert.match(html,/maximumAge:0,timeout:60000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:true/);
+  assert.doesNotMatch(html,/pos\?\.provider!==["']gps["']/);
+  assert.match(html,/maxAccuracyMeters:25/);
   assert.match(html,/activeNavigation\?2000:4000/);
 });
-
-test("driver GPS watch receives fixes directly from the native plugin while the foreground service preserves process lifetime",()=>{
+test("GNSS diagnostics remain available while fused location delivers the driver fixes",()=>{
   assert.match(nativeLocationPlugin,/Map<String, LocationListener> activeWatches/);
   assert.match(nativeLocationPlugin,/manager\.requestLocationUpdates\(LocationManager\.GPS_PROVIDER/);
   assert.match(nativeLocationPlugin,/notifyListeners\("location", event\)/);
