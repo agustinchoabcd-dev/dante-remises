@@ -61,8 +61,8 @@ export function summarizeGpsMeasurements(records = [], currentTracking = null) {
   const latest=manual.at(-1)||null;
   const manualAccuracy=Number(latest?.details?.accuracyMeters);
   const manualFailed=Number(latest?.details?.failed)===1;
-  const manualQuality=Number.isFinite(manualAccuracy)&&manualAccuracy>0?(manualAccuracy<=25?"Alta":manualAccuracy<=75?"Media":"Baja"):"Sin dato";
-  const manualStatus=manualFailed?"bad":manualQuality==="Alta"?"good":manualQuality==="Media"?"warn":manualQuality==="Baja"?"bad":"neutral";
+  const manualQuality=Number.isFinite(manualAccuracy)&&manualAccuracy>0?(manualAccuracy<=25?"Alta":manualAccuracy<=75?"Media":manualAccuracy<=150?"Baja":"Inaceptable"):"Sin dato";
+  const manualStatus=manualFailed?"bad":manualQuality==="Alta"?"good":manualQuality==="Media"?"warn":manualQuality==="Baja"?"warn":"neutral";
   const tracking=currentTracking&&typeof currentTracking==="object"?{
     watchActive:currentTracking.watchActive===true,
     wantsOnline:currentTracking.wantsOnline===true,
@@ -219,7 +219,7 @@ export function enhanceAdminHealth(content) {
   const metricState=(kind,value)=> {
     if(kind==="pending") return value>0?"warn":"good";
     if(kind==="rejected") return value>0?"warn":"good";
-    if(kind==="accuracy") return value===null?"neutral":value>75?"bad":value>25?"warn":"good";
+    if(kind==="accuracy") return value===null?"neutral":value>150?"bad":value>75?"warn":"good";
     if(kind==="firstFix") return value===null?"neutral":value>20000?"bad":value>10000?"warn":"good";
     if(kind==="mapLoad") return value===null?"neutral":value>6000?"bad":value>3000?"warn":"good";
     if(kind==="errors") return value>0?"bad":"good";
@@ -384,9 +384,9 @@ export async function runLocalChecks(doc,content) {
       }
       else {
         performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{accuracyMeters:accuracy,ageMs,provider:position.provider||"browser",failed:0,sampleCount:acquisition.sampleCount,attemptCount:acquisition.attemptCount,targetAccuracyReached:acquisition.targetAccuracyReached?1:0,lastErrorCode:Number(String(acquisition.lastError?.code||"").match(/(\d{4})$/)?.[1])||0});
-        const quality=accuracy<=25?"Alta":"Inaceptable";
+        const quality=accuracy<=25?"Alta":accuracy<=75?"Media":accuracy<=150?"Baja":"Inaceptable";
         const providerNote=acquisition.lastError?" · último error del proveedor "+(acquisition.lastError.code||acquisition.lastError.name||"")+(acquisition.lastError.message?": "+acquisition.lastError.message:""):"";
-        checks.push({label:"Prueba de ubicación precisa",status:accuracy<=25?"good":"bad",detail:"Mejor precisión obtenida ±"+Math.round(accuracy)+" m ("+quality+") · "+acquisition.sampleCount+" muestras ("+acquisition.freshSampleCount+" recientes, "+acquisition.staleSampleCount+" descartadas por antigüedad) en "+acquisition.attemptCount+" intentos · "+(acquisition.targetAccuracyReached?"objetivo ≤25 m alcanzado":"no se alcanzó el objetivo ≤25 m")+" · "+Math.round(elapsedMs)+" ms · antigüedad "+Math.round(ageMs)+" ms · proveedor "+(position.provider||"navegador")+providerNote+". Coordenadas no guardadas."});
+        checks.push({label:"Prueba de ubicación precisa",status:accuracy<=25?"good":accuracy<=150?"warn":"bad",detail:"Mejor precisión obtenida ±"+Math.round(accuracy)+" m ("+quality+") · "+acquisition.sampleCount+" muestras ("+acquisition.freshSampleCount+" recientes, "+acquisition.staleSampleCount+" descartadas por antigüedad) en "+acquisition.attemptCount+" intentos · "+(acquisition.targetAccuracyReached?"objetivo ≤25 m alcanzado":"no se alcanzó el objetivo ≤25 m")+" · "+Math.round(elapsedMs)+" ms · antigüedad "+Math.round(ageMs)+" ms · proveedor "+(position.provider||"navegador")+providerNote+". Coordenadas no guardadas."});
       }
     }
   } catch(error) {
