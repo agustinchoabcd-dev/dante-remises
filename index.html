@@ -607,7 +607,7 @@ import { completeLogout } from "./session-logout.mjs";
 import { createMapRuntimeLoader } from "./map-runtime-loader.mjs";
 import { createChatRuntimeLoader } from "./chat-runtime-loader.mjs";
 import { createOperatorPresenceController } from "./operator-presence-runtime.mjs";
-import { getDriverHomeStatus, shouldRegisterDriverPresence, shouldExpandDriverCurtain, nextDriverHomeMessage, formatDriverTripPlace, formatDriverCardDistance, getDriverRequestRouteDistances, getDriverHomeRequestRoutePoints, getDriverHomeRequestRoutePlan, validateDriverLocationFix } from "./driver-home-state.mjs";
+import { getDriverHomeStatus, shouldRegisterDriverPresence, shouldExpandDriverCurtain, nextDriverHomeMessage, formatDriverTripPlace, formatDriverCardDistance, getDriverRequestRouteDistances, getDriverHomeRequestRoutePoints, getDriverHomeRequestRoutePlan, validateDriverLocationFix, getDriverLocationQuality } from "./driver-home-state.mjs";
 import { loadPendingDriverTrips } from "./driver-inbox-state.mjs";
 import { getDriverNavigationTarget, getDriverNavigationProgress, shouldRerouteDriver } from "./driver-navigation-state.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-app.js";
@@ -1127,10 +1127,10 @@ function watchSelectedDriver(carId){
   if(generation!==passengerViewGeneration||!isPassengerWorkspaceActive()||selectedPassengerDriver!==carId)return;
   const loc=snap.val(),car=cars[carId]||{},accuracy=Number(loc?.accuracy),ageMs=Date.now()-Number(loc?.updatedAt||0);
   diagnostics.mark('firebase.driverLocations.snapshot',{carId,locationAvailable:!!loc,online:car.online===true,status:String(car.status||'unknown'),accuracyMeters:Number.isFinite(accuracy)?accuracy:0,ageMs:Number.isFinite(ageMs)?Math.max(0,ageMs):0});
-  if(loc&&car.online&&car.status==='libre'&&Number.isFinite(accuracy)&&accuracy<=50&&ageMs<45000){
+  if(loc&&car.online&&car.status==='libre'&&Number.isFinite(accuracy)&&accuracy<=150&&ageMs<45000){
    const hadMarker=!!selectedCarMarker,rendered=showDriverMarker(loc);
    diagnostics.mark(rendered?(hadMarker?'map.driver.marker.update':'map.driver.marker.add'):'map.driver.marker.skipped',{carId,reason:rendered?'rendered':'map_not_ready',accuracyMeters:accuracy,ageMs:Math.max(0,ageMs)});
-   if(byId('driverLocationNote'))byId('driverLocationNote').textContent='Ubicación en vivo del coche '+carId+' mientras figura Libre.';
+   if(byId('driverLocationNote'))byId('driverLocationNote').textContent='Ubicación en vivo del coche '+carId+' · precisión aproximada ±'+Math.round(accuracy)+' m mientras figura Libre.';
   }else{
    if(selectedCarMarker&&realMap){realMap.removeLayer(selectedCarMarker);selectedCarMarker=null;diagnostics.mark('map.driver.marker.remove',{carId,reason:!loc?'no_location':!car.online?'driver_offline':car.status!=='libre'?'driver_not_free':'invalid_or_stale_location'})}
    if(byId('driverLocationNote'))byId('driverLocationNote').textContent='El coche no está compartiendo ubicación en este momento.';
@@ -1677,12 +1677,12 @@ function scheduleDriverHomePendingRouteGpsExpiry(){
  clearDriverHomePendingRouteGpsExpiry();
  if(activeTripId||!driverHomePendingTrips.length||!latestDriverLocation)return;
  const age=Math.max(0,Date.now()-Number(latestDriverLocation.updatedAt||0));
- if(age>=45000||Number(latestDriverLocation.accuracy)>25)return;
+ if(age>=45000||Number(latestDriverLocation.accuracy)>75)return;
  const delay=Math.max(0,45000-age)+60;
  driverHomePendingRouteGpsExpiryTimer=window.setTimeout(()=>{
   driverHomePendingRouteGpsExpiryTimer=null;
   if(activeTripId||!driverHomePendingTrips.length)return;
-  const fresh=latestDriverLocation&&Date.now()-Number(latestDriverLocation.updatedAt||0)<45000&&Number(latestDriverLocation.accuracy)<=25;
+  const fresh=latestDriverLocation&&Date.now()-Number(latestDriverLocation.updatedAt||0)<45000&&Number(latestDriverLocation.accuracy)<=75;
   if(!fresh)void ensureDriverHomePendingRoute(true);
  },delay);
 }
@@ -1691,7 +1691,7 @@ async function ensureDriverHomePendingRoute(force=false){
  if(!driverHomeMap)return false;
  scheduleDriverHomePendingRouteGpsExpiry();
  const trip=driverHomePendingTrips.find(item=>String(item.tripId)===String(driverHomeFocusTripId))||driverHomePendingTrips[0];
- const gpsFresh=latestDriverLocation&&Date.now()-Number(latestDriverLocation.updatedAt||0)<45000&&Number(latestDriverLocation.accuracy)<=25;
+ const gpsFresh=latestDriverLocation&&Date.now()-Number(latestDriverLocation.updatedAt||0)<45000&&Number(latestDriverLocation.accuracy)<=75;
  const routeLocation=gpsFresh?latestDriverLocation:null;
  if(!routeLocation)clearDriverHomePendingRouteGpsExpiry();
  const routePlan=getDriverHomeRequestRoutePlan(trip,routeLocation);
@@ -1714,7 +1714,7 @@ async function ensureDriverHomePendingRoute(force=false){
   const route=await getDriverHomeRequestRoute(trip,routeLocation);
   if(version!==driverHomePendingRouteVersion||activeTripId||!driverHomeMap||!driverHomePendingTrips.some(item=>String(item.tripId)===String(trip.tripId)))return false;
   if(routeLocation){
-   const gpsStillFresh=latestDriverLocation&&Date.now()-Number(latestDriverLocation.updatedAt||0)<45000&&Number(latestDriverLocation.accuracy)<=25;
+   const gpsStillFresh=latestDriverLocation&&Date.now()-Number(latestDriverLocation.updatedAt||0)<45000&&Number(latestDriverLocation.accuracy)<=75;
    if(!gpsStillFresh||driverHomeDistanceMeters(driverHomePendingRouteLastLocation,latestDriverLocation)>75){driverHomePendingRouteLoading=false;return false;}
   }
   const previewLegs=route.legs||[];
@@ -2222,7 +2222,7 @@ async function startDriverGps(){
    const now=Date.now();
    const positionAgeMs=Number.isFinite(Number(pos?.timestamp))?Math.max(0,now-Number(pos.timestamp)):0;
    perf.mark('gps.fix.received',{provider:String(pos?.provider||'unknown'),accuracyMeters:Number(pos?.coords?.accuracy)||0,ageMs:positionAgeMs});
-   const validated=validateDriverLocationFix(pos,{previous:latestDriverLocation,now,maxAccuracyMeters:25,maxAgeMs:30_000,maxSpeedMetersPerSecond:70});
+   const validated=validateDriverLocationFix(pos,{previous:latestDriverLocation,now,maxAccuracyMeters:150,maxAgeMs:30_000,maxSpeedMetersPerSecond:70});
    if(!validated.accepted){
     perf.mark('gps.fix.rejected',{accuracyMeters:validated.accuracyMeters??0,ageMs:validated.ageMs??0,provider:pos?.provider||'browser',reasonCode:validated.reason==='poor_accuracy'?1:validated.reason==='stale_fix'?2:validated.reason==='implausible_jump'?3:4});
     if(byId('driverGpsStatus')){
@@ -2236,7 +2236,7 @@ async function startDriverGps(){
    driverGpsRetryAttempts=0;
    if(driverGpsRetryTimer!==null){window.clearTimeout(driverGpsRetryTimer);driverGpsRetryTimer=null}
    if(!firstGpsFixRecorded){firstGpsFixRecorded=true;perf.record('gps.fix.first',gpsAcquisitionStartedAt,performance.now(),{accuracyMeters:loc.accuracy,ageMs:validated.ageMs,provider:pos?.provider||'browser'});}perf.mark('gps.fix.accepted',{accuracyMeters:loc.accuracy,ageMs:validated.ageMs,provider:pos?.provider||'browser'});
-   if(byId('driverGpsStatus'))byId('driverGpsStatus').textContent='GPS activo · precisión ±'+loc.accuracy+' m';
+   if(byId('driverGpsStatus'))byId('driverGpsStatus').textContent=(getDriverLocationQuality(loc.accuracy)==='high'?'GPS preciso':getDriverLocationQuality(loc.accuracy)==='medium'?'GPS con precisión media':'GPS aproximado')+' · ±'+loc.accuracy+' m';
    const carId=currentDriverCarId(),car=cars[carId];
    updateDriverHomeLocation(loc);
    void updateDriverHomeNavigationPosition(loc);
@@ -2268,7 +2268,7 @@ async function startDriverGps(){
     if(gpsGeneration!==driverGpsGeneration)return;
     diagnostics.mark('firebase.driverLocation.write.success',{carId,kind:locationKind,durationMs:Math.max(0,performance.now()-writeStartedAt)});
     perf.record('gps.location.write',writeStartedAt,performance.now(),{accuracyMeters:loc.accuracy});
-    if(byId('driverGpsStatus'))byId('driverGpsStatus').textContent='GPS activo · precisión ±'+loc.accuracy+' m · '+new Date(loc.updatedAt).toLocaleTimeString('es-AR');
+    if(byId('driverGpsStatus'))byId('driverGpsStatus').textContent=(getDriverLocationQuality(loc.accuracy)==='high'?'GPS preciso':getDriverLocationQuality(loc.accuracy)==='medium'?'GPS con precisión media':'GPS aproximado')+' · ±'+loc.accuracy+' m · '+new Date(loc.updatedAt).toLocaleTimeString('es-AR');
    }catch(err){
     diagnostics.mark('firebase.driverLocation.write.error',{carId,kind:locationKind,code:String(err?.code||err?.name||'UNKNOWN')});
     console.error('No se pudo compartir la ubicación del chófer:',err);
