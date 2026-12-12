@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getDriverHomeStatus, shouldRegisterDriverPresence, shouldExpandDriverCurtain, nextDriverHomeMessage, formatDriverTripPlace, formatDriverCardDistance, getDriverRequestRouteDistances, getDriverHomeRequestRoutePoints, getDriverHomeRequestRoutePlan, validateDriverLocationFix } from "./driver-home-state.mjs";
+import { getDriverHomeStatus, shouldRegisterDriverPresence, shouldExpandDriverCurtain, nextDriverHomeMessage, formatDriverTripPlace, formatDriverCardDistance, getDriverRequestRouteDistances, getDriverHomeRequestRoutePoints, getDriverHomeRequestRoutePlan, validateDriverLocationFix, getDriverLocationQuality } from "./driver-home-state.mjs";
 test("driver home status maps the requested states",()=>{
  assert.deepEqual(getDriverHomeStatus({online:false,status:"libre"}),{label:"Desconectado",tone:"red",badge:""});
  assert.deepEqual(getDriverHomeStatus({online:true,status:"libre"}),{label:"Conectado",tone:"green",badge:""});
@@ -80,10 +80,20 @@ test("driver GPS rejects impossible jumps but accepts plausible vehicle movement
  assert.equal(normal.accepted,true);
 });
 
-test("driver GPS rejects medium precision fixes above the 25 metre operational threshold",()=>{
+test("driver GPS keeps approximate but usable fixes up to 150 metres",()=>{
  const now=1_800_000_000_000;
- assert.equal(validateDriverLocationFix({timestamp:now,coords:{latitude:-32,longitude:-64,accuracy:25}},{now}).accepted,true);
- assert.equal(validateDriverLocationFix({timestamp:now,coords:{latitude:-32,longitude:-64,accuracy:26}},{now}).reason,"poor_accuracy");
+ for(const accuracy of [25,26,50,75,100,150]){
+  const result=validateDriverLocationFix({timestamp:now,coords:{latitude:-32,longitude:-64,accuracy}},{now});
+  assert.equal(result.accepted,true,"accuracy "+accuracy+"m");
+  assert.equal(result.location.accuracy,accuracy);
+ }
+ assert.equal(validateDriverLocationFix({timestamp:now,coords:{latitude:-32,longitude:-64,accuracy:151}},{now}).reason,"poor_accuracy");
+});
+test("driver GPS classifies precision without hiding approximate positions",()=>{
+ assert.equal(getDriverLocationQuality(15),"high");
+ assert.equal(getDriverLocationQuality(50),"medium");
+ assert.equal(getDriverLocationQuality(100),"low");
+ assert.equal(getDriverLocationQuality(151),"unusable");
 });
 
 test("pending trip route remains drawable without a current GPS fix",()=>{
