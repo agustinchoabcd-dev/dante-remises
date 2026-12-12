@@ -236,8 +236,8 @@ public class DantePreciseLocationPlugin extends Plugin {
 
     @PluginMethod
     public void startTrackingService(PluginCall call) {
-        Long requestedInterval = call.getLong("intervalMs");
-        long intervalMs = requestedInterval == null ? 2000L : Math.max(1000L, Math.min(10000L, requestedInterval));
+        Integer requestedInterval = call.getInt("intervalMs");
+        long intervalMs = requestedInterval == null ? 2000L : Math.max(1000L, Math.min(10000L, requestedInterval.longValue()));
         try {
             DanteLocationForegroundService.start(getContext(), intervalMs);
             call.resolve();
