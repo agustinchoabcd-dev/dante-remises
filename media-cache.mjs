@@ -42,6 +42,16 @@ export async function sha256(value) {
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+export function isBackblazeB2Url(value) {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname.toLowerCase().endsWith(".backblazeb2.com");
+  } catch {
+    return false;
+  }
+}
+
 export function createMediaCache({
   indexedDBImpl = globalThis.indexedDB,
   urlApi = globalThis.URL,
