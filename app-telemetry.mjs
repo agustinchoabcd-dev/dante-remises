@@ -16,6 +16,9 @@ function serviceForUrl(value, base) {
     const host = url.hostname.toLowerCase();
     if (host.endsWith("firebaseio.com") || host.endsWith("firebasedatabase.app")) return "firebase.rtdb";
     if (host.endsWith("workers.dev")) return "cloudflare.worker";
+    if (host === "api.mapbox.com" || host.endsWith(".mapbox.com")) return "mapbox";
+    if (host === "api.geoapify.com" || host.endsWith(".geoapify.com")) return "geoapify";
+    if (host.endsWith(".backblazeb2.com")) return "backblaze.b2";
     if (host.includes("locationiq.com")) return "locationiq";
     if (host.includes("openstreetmap.org")) return "openstreetmap";
     if (host.endsWith("googleapis.com") || host.endsWith("gstatic.com")) return "google";
@@ -26,7 +29,7 @@ function serviceForUrl(value, base) {
   }
 }
 
-function safeErrorMetadata(error, extraMessages = []) {
+function safeErrorMetadata(error, extraMessages = [], { includeMessage = false } = {}) {
   const baseMessage=error instanceof Error?error.message:(typeof error==="string"?error:(typeof error?.message==="string"?error.message:""));
   const message=[baseMessage,...extraMessages.filter(value=>typeof value==="string")].filter(Boolean).join(" ").slice(0,500)
     .replace(/https?:\/\/[^\s"'<>]+/gi,"URL")
@@ -38,6 +41,7 @@ function safeErrorMetadata(error, extraMessages = []) {
     .replace(/[^\p{L}\p{N}_ .,:|+()/=-]/gu," ")
     .replace(/\s+/g," ").trim().slice(0,120);
   const technicalMessage=/(permission|denied|unauthori[sz]ed|network|fetch|timeout|timed out|unavailable|not found|failed|failure|invalid|quota|connection|disconnected|cancelled|canceled|blocked|refused|unreachable|error|token|auth|mapbox|webgl|worker|style|tile|sprite|glyph|cors|resource|request|firebase|gps|gnss|ubicaci|chofer)/i.test(message)?message:"";
+  const retainedMessage=technicalMessage||(includeMessage?message:"");
   const code=String(error?.code||"").slice(0,80);
   const stack=String(error?.stack||new Error().stack||"");
   const callerStack=stack.split("\n").filter(line=>!line.includes("app-telemetry.mjs")).join("\n");
@@ -46,7 +50,7 @@ function safeErrorMetadata(error, extraMessages = []) {
   return {
     errorType:String(error?.name||(typeof error==="string"?"LoggedError":"")).slice(0,64),
     ...(code&&/^[A-Za-z0-9_./-]+$/.test(code)?{errorCode:code}:{}),
-    ...(technicalMessage?{errorMessage:technicalMessage}:{}),
+    ...(retainedMessage?{errorMessage:retainedMessage}:{}),
     ...(source&&/^[A-Za-z0-9_.-]+$/.test(source)?{source}:{}),
     ...(match?{line:Number(match[2]),column:Number(match[3])}:{})
   };
@@ -81,7 +85,7 @@ export function installAppTelemetry({ runtime = globalThis, monitor } = {}) {
     const error=new Error(rawMessage||"Mapbox emitted an error without a message");
     error.name=String(detail.errorName||"Error");
     if(detail.errorCode)error.code=String(detail.errorCode);
-    const metadata=safeErrorMetadata(error,[rawMessage]);
+    const metadata=safeErrorMetadata(error,[rawMessage],{includeMessage:true});
     const signature=JSON.stringify([metadata.errorType,metadata.errorCode,metadata.errorMessage,detail.statusCode,detail.sourceId,detail.source,detail.line,detail.column]);
     const now=Date.now();
     const previous=mapErrorSeen.get(signature);
@@ -91,7 +95,7 @@ export function installAppTelemetry({ runtime = globalThis, monitor } = {}) {
       component:"mapbox",
       ...(metadata.errorType?{errorType:metadata.errorType}:{}),
       ...(metadata.errorCode?{errorCode:metadata.errorCode}:{}),
-      ...(metadata.errorMessage?{errorMessage:metadata.errorMessage}:{}),
+      errorMessage:metadata.errorMessage||"Mapbox error details unavailable",
       ...(Number(detail.statusCode)>0?{statusCode:Number(detail.statusCode)}:{}),
       ...(detail.sourceId?{sourceId:String(detail.sourceId).slice(0,64)}:{}),
       ...(detail.eventType?{eventType:String(detail.eventType).slice(0,40)}:{}),
@@ -123,8 +127,11 @@ export function installAppTelemetry({ runtime = globalThis, monitor } = {}) {
         });
         return response;
       } catch (error) {
+        const metadata=safeErrorMetadata(error);
         monitor.mark("network.fetch.error", {
           service, method: safeMethod, errorType: error?.name || "NetworkError",
+          ...(metadata.errorCode?{errorCode:metadata.errorCode}:{}),
+          ...(metadata.errorMessage?{errorMessage:metadata.errorMessage}:{}),
           durationMs: Math.max(0, Date.now() - startedAt)
         });
         throw error;
