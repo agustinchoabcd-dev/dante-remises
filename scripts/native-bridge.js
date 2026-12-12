@@ -12,6 +12,13 @@ const DanteTripAlerts = registerPlugin("DanteTripAlerts");
 const DantePreciseLocation = registerPlugin("DantePreciseLocation");
 const watches = new Map();
 let nextWatchId = 1;
+let watchCallbackCount = 0;
+let watchStartCount = 0;
+let watchStartErrorCount = 0;
+let lastWatchCallbackAt = 0;
+let lastWatchAccuracyMeters = -1;
+let lastWatchProvider = "unknown";
+let lastWatchError = "";
 
 export async function chooseChatImage() {
   if (!native) return null;
@@ -27,46 +34,75 @@ export function getCurrentPosition(success, error, options = {}) {
     navigator.geolocation.getCurrentPosition(success, error, options);
     return;
   }
-  DantePreciseLocation.getCurrentPosition({ timeout: options.timeout ?? 60000 })
-    .then(success)
-    .catch(error);
+  Geolocation.getCurrentPosition({
+    enableHighAccuracy: options.enableHighAccuracy ?? true,
+    timeout: options.timeout ?? 60000,
+    maximumAge: options.maximumAge ?? 0,
+    enableLocationFallback: options.enableLocationFallback ?? true
+  }).then(position => {
+    if (position && !position.provider) position.provider = "fused";
+    success?.(position);
+  }).catch(error);
 }
 
 export function watchPosition(success, error, options = {}) {
   if (!native) return navigator.geolocation.watchPosition(success, error, options);
   const localId = String(nextWatchId++);
-  const entry = { locationListener: null, errorListener: null, cancelled: false };
+  const entry = { nativeId: null, cancelled: false };
   watches.set(localId, entry);
   void (async () => {
     try {
-      entry.locationListener = await DantePreciseLocation.addListener("location", event => {
-        if (!entry.cancelled && event?.watchId === localId && event.position) success(event.position);
-      });
-      entry.errorListener = await DantePreciseLocation.addListener("error", event => {
-        if (entry.cancelled || event?.watchId !== localId) return;
-        entry.cancelled = true;
-        watches.delete(localId);
-        entry.locationListener?.remove?.();
-        entry.errorListener?.remove?.();
-        error?.({ code: event.code || "GPS_PROVIDER_ERROR", message: event.message || "El proveedor GPS dejó de funcionar." });
-      });
+      try {
+        await DantePreciseLocation.startTrackingService({ intervalMs: options.interval ?? 2000 });
+      } catch (serviceError) {
+        console.warn("No se pudo iniciar el servicio de ubicación en primer plano:", serviceError);
+      }
       if (entry.cancelled) return;
-      await DantePreciseLocation.startWatch({ watchId: localId, intervalMs: options.interval ?? 2000 });
+      const nativeId = await Geolocation.watchPosition({
+        enableHighAccuracy: options.enableHighAccuracy ?? true,
+        timeout: options.timeout ?? 20000,
+        maximumAge: options.maximumAge ?? 0,
+        interval: options.interval ?? 2000,
+        minimumUpdateInterval: options.minimumUpdateInterval ?? 1500,
+        enableLocationFallback: options.enableLocationFallback ?? true
+      }, (position, watchError) => {
+        if (entry.cancelled) return;
+        if (watchError) {
+          lastWatchError = String(watchError.message || watchError.code || "LOCATION_WATCH_ERROR");
+          entry.cancelled = true;
+          watches.delete(localId);
+          if (entry.nativeId) Geolocation.clearWatch({ id: entry.nativeId }).catch(() => {});
+          if (watches.size === 0) DantePreciseLocation.stopTrackingService().catch(() => {});
+          error?.({ code: watchError.code || 2, message: watchError.message || "No se pudo obtener ubicación precisa." });
+          return;
+        }
+        if (!position) return;
+        watchCallbackCount++;
+        lastWatchCallbackAt = Date.now();
+        lastWatchAccuracyMeters = Number(position.coords?.accuracy) || -1;
+        lastWatchProvider = position.provider || "fused";
+        lastWatchError = "";
+        if (!position.provider) position.provider = "fused";
+        success?.(position);
+      });
+      entry.nativeId = nativeId;
+      if (entry.cancelled) Geolocation.clearWatch({ id: nativeId }).catch(() => {});
+      else watchStartCount++;
     } catch (nativeError) {
       if (entry.cancelled) return;
+      watchStartErrorCount++;
+      lastWatchError = String(nativeError?.message || nativeError?.code || "LOCATION_WATCH_START_FAILED");
       entry.cancelled = true;
       watches.delete(localId);
-      entry.locationListener?.remove?.();
-      entry.errorListener?.remove?.();
+      if (watches.size === 0) DantePreciseLocation.stopTrackingService().catch(() => {});
       error?.({
-        code: nativeError?.code || String(nativeError?.message || "").split(":")[0] || "GPS_PROVIDER_ERROR",
-        message: nativeError?.message || "No se pudo iniciar el proveedor GPS del dispositivo."
+        code: nativeError?.code || String(nativeError?.message || "").split(":")[0] || "LOCATION_WATCH_START_FAILED",
+        message: nativeError?.message || "No se pudo iniciar el proveedor de ubicación."
       });
     }
   })();
   return localId;
 }
-
 export function clearWatch(id) {
   if (!native) {
     navigator.geolocation.clearWatch(id);
@@ -77,14 +113,24 @@ export function clearWatch(id) {
   if (!entry) return;
   entry.cancelled = true;
   watches.delete(key);
-  entry.locationListener?.remove?.();
-  entry.errorListener?.remove?.();
-  DantePreciseLocation.stopWatch({ watchId: key }).catch(() => {});
+  if (entry.nativeId) Geolocation.clearWatch({ id: entry.nativeId }).catch(() => {});
+  if (watches.size === 0) DantePreciseLocation.stopTrackingService().catch(() => {});
 }
 
 export async function getLocationDiagnostics() {
   if (!native) return { native: false, gpsProviderEnabled: null, hasGpsHardware: null };
-  return DantePreciseLocation.getDiagnostics();
+  const nativeDiagnostics = await DantePreciseLocation.getDiagnostics();
+  return {
+    ...nativeDiagnostics,
+    activeWatchCount: watches.size,
+    watchStartCount,
+    watchStartErrorCount,
+    watchCallbackCount,
+    lastWatchCallbackAgeMs: lastWatchCallbackAt > 0 ? Math.max(0, Date.now() - lastWatchCallbackAt) : -1,
+    lastWatchAccuracyMeters,
+    lastWatchProvider,
+    lastWatchError
+  };
 }
 
 export async function requestLocationPermission() {
