@@ -8,7 +8,7 @@ import { SecureStorage } from "@capnative/capacitor-secure-storage";
 const native = Capacitor.isNativePlatform();
 const DantePhotoChooser = registerPlugin("DantePhotoChooser");
 const DanteTripAlerts = registerPlugin("DanteTripAlerts");
-// Android driver tracking is GNSS-only: never substitute network/cell approximate locations.
+// Android driver tracking uses high-accuracy Capacitor location; the 25 m gate decides what may be published.
 const DantePreciseLocation = registerPlugin("DantePreciseLocation");
 const watches = new Map();
 let nextWatchId = 1;
@@ -40,7 +40,7 @@ export function getCurrentPosition(success, error, options = {}) {
     maximumAge: options.maximumAge ?? 0,
     enableLocationFallback: options.enableLocationFallback ?? true
   }).then(position => {
-    if (position) success?.(position.provider ? position : { ...position, provider: "fused" });
+    if (position) success?.(position.provider ? position : { ...position, provider: "capacitor-geolocation" });
   }).catch(error);
 }
 
