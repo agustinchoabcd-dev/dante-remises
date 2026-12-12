@@ -3013,13 +3013,25 @@ async function renderChatPeerAvatar(conversation){
     const readUrl=result.readUrl,sourceVersion=new URL(readUrl).pathname,cacheKey=`private:${currentUser.uid}:chat-profile:${otherUid}`;
     const cached=await mediaCache.get(cacheKey);
     if(cached?.version===sourceVersion)photo=await mediaCache.objectUrl(cacheKey);
-    else if(isBackblazeB2Url(readUrl)){
-     // B2 signed URLs are intentionally rendered as remote images: fetching them
-     // as Blobs fails when bucket CORS is not enabled and only adds latency.
-     photo=readUrl;perf.mark('media-cache.chat-profile-direct');
-    }else{
-     try{const response=await fetch(readUrl,{cache:'no-store'});if(!response.ok)throw new Error('Photo fetch failed');const blob=await response.blob();if(blob.size>0&&blob.size<=1_000_000){await mediaCache.put(cacheKey,blob,{version:sourceVersion,ttlMs:7*24*60*60*1000,privateUid:currentUser.uid,category:'chat-profile'});photo=await mediaCache.objectUrl(cacheKey)}else photo=readUrl}
-     catch{photo=readUrl;perf.mark('media-cache.chat-profile-cors-fallback')}
+    else{
+     try{
+      const blob=isBackblazeB2Url(readUrl)
+       ?await api.getProfilePhotoContent(otherUid)
+       :await (async()=>{const response=await fetch(readUrl,{cache:'no-store'});if(!response.ok)throw new Error('Photo fetch failed');return response.blob()})();
+      if(blob instanceof Blob&&blob.size>0&&blob.size<=1_000_000){
+       await mediaCache.put(cacheKey,blob,{version:sourceVersion,ttlMs:90*24*60*60*1000,privateUid:currentUser.uid,category:'chat-profile'});
+       photo=await mediaCache.objectUrl(cacheKey);
+       perf.mark('media-cache.chat-profile-downloaded');
+      }else throw new Error('Profile photo is empty or exceeds the cache limit');
+     }catch(error){
+      if(isBackblazeB2Url(readUrl)){
+       // Compatibility with an older Worker: keep the image visible, but do not
+       // treat a remote URL as a successful offline cache.
+       photo=readUrl;perf.mark('media-cache.chat-profile-proxy-unavailable');
+      }else{
+       photo=readUrl;perf.mark('media-cache.chat-profile-fetch-fallback');
+      }
+     }
     }
    }
   }catch(error){console.warn('No se pudo obtener la foto de perfil del participante:',error)}

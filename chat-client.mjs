@@ -124,6 +124,45 @@ export class ChatApiClient {
     return this.request(`/v1/chat/profile-photo?${params.toString()}`);
   }
 
+  async getProfilePhotoContent(uid) {
+    if (typeof uid !== "string" || !uid) throw new TypeError("profile uid is required");
+    const token = await this.getIdToken();
+    if (typeof token !== "string" || !token.trim()) {
+      throw new ChatApiError("La sesión expiró. Volvé a iniciar sesión.", { status: 401 });
+    }
+    const params = new URLSearchParams({ uid });
+    const path = `/v1/chat/profile-photo/content?${params.toString()}`;
+    let response;
+    try {
+      response = await performanceMonitor.measureAsync(
+        "chat.fetch.GET./v1/chat/profile-photo/content",
+        () => this.fetchImpl(`${this.baseUrl}${path}`, {
+          method: "GET",
+          headers: { Authorization: `Bearer ${token}`, Accept: "image/jpeg" },
+          cache: "no-store"
+        })
+      );
+    } catch (error) {
+      throw new ChatApiError("No se pudo descargar la foto del participante.", {
+        status: 0,
+        payload: { causeName: error instanceof Error ? error.name : "UnknownError" }
+      });
+    }
+    if (!response.ok) {
+      let payload = null;
+      try { payload = await response.json(); } catch {}
+      throw new ChatApiError(
+        typeof payload?.error === "string" ? payload.error : `El servicio de chat respondió HTTP ${response.status}.`,
+        { status: response.status, payload }
+      );
+    }
+    const blob = await response.blob();
+    if (!blob.size || blob.size > 1_000_000 || (blob.type && blob.type !== "image/jpeg")) {
+      throw new ChatApiError("El servicio devolvió una foto inválida.", { status: response.status });
+    }
+    return blob.type ? blob : new Blob([blob], { type: "image/jpeg" });
+  }
+
   getAttachmentReadUrl(conversationId, key) {
     if (typeof conversationId !== "string" || !conversationId || typeof key !== "string" || !key) {
       throw new TypeError("conversationId and attachment key are required");

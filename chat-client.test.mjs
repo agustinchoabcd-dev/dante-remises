@@ -115,6 +115,29 @@ test("opens an operator support conversation with the expected contract", async 
   assert.deepEqual(JSON.parse(request.options.body), { target: "operators" });
 });
 
+test("downloads a participant photo as an authenticated JPEG Blob through the Worker", async () => {
+  let request;
+  const client = makeClient(async (url, options) => {
+    request = { url, options };
+    return new Response(new Blob(["jpeg-bytes"], { type: "image/jpeg" }), {
+      status: 200, headers: { "Content-Type": "image/jpeg" }
+    });
+  });
+  const blob = await client.getProfilePhotoContent("passenger-uid");
+  assert.equal(request.url, "https://chat.example.test/v1/chat/profile-photo/content?uid=passenger-uid");
+  assert.equal(request.options.headers.Authorization, "Bearer firebase-test-token");
+  assert.equal(request.options.headers.Accept, "image/jpeg");
+  assert.equal(blob.type, "image/jpeg");
+  assert.equal(await blob.text(), "jpeg-bytes");
+});
+
+test("rejects invalid or oversized participant photo responses", async () => {
+  const invalid = makeClient(async () => new Response("not an image", {
+    status: 200, headers: { "Content-Type": "text/plain" }
+  }));
+  await assert.rejects(() => invalid.getProfilePhotoContent("passenger-uid"), /foto inválida/);
+});
+
 test("lists only server-authorized connected operators", async () => {
   let request;
   const client = makeClient(async (url, options) => {
