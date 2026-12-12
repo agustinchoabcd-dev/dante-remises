@@ -98,6 +98,14 @@ export function getDriverRequestRouteDistances(route) {
   };
 }
 
+export function getDriverLocationQuality(accuracyMeters) {
+  const accuracy = Number(accuracyMeters);
+  if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 150) return "unusable";
+  if (accuracy <= 25) return "high";
+  if (accuracy <= 75) return "medium";
+  return "low";
+}
+
 const DRIVER_EARTH_RADIUS_METERS = 6_371_000;
 function driverLocationDistanceMeters(a, b) {
   const radians = value => Number(value) * Math.PI / 180;
@@ -110,7 +118,7 @@ function driverLocationDistanceMeters(a, b) {
 export function validateDriverLocationFix(position, {
   previous = null,
   now = Date.now(),
-  maxAccuracyMeters = 25,
+  maxAccuracyMeters = 150,
   maxAgeMs = 30_000,
   maxSpeedMetersPerSecond = 70
 } = {}) {
