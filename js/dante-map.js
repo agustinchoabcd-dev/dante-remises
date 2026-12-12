@@ -354,13 +354,19 @@
       });
       this._mapErrorHandler = event => {
         const error = event?.error;
+        const stack = String(error?.stack || "");
+        const stackLine = stack.split("\n").find(line => /:\d+:\d+/.test(line)) || "";
+        const origin = stackLine.match(/(?:https?:\/\/[^/\s]+)?\/?([^/()?#\s]+\.m?js):(\d+):(\d+)/i);
+        const rawMessage = String(error?.message || "").trim();
+        const rawCode = String(error?.code || "").trim();
         const detail = {
           errorName: String(error?.name || "Error").slice(0,64),
-          errorMessage: String(error?.message || "").slice(0,240),
-          errorCode: String(error?.code || "").slice(0,80),
-          statusCode: Number(event?.statusCode || error?.status) || 0,
-          sourceId: String(event?.sourceId || "").slice(0,64),
-          eventType: String(event?.type || "").slice(0,40)
+          errorMessage: (rawMessage || (rawCode ? "Mapbox error code " + rawCode : "Mapbox emitted an error without a message")).slice(0,240),
+          errorCode: String(rawCode || error?.statusText || "").slice(0,80),
+          statusCode: Number(event?.statusCode || error?.status || error?.statusCode || error?.response?.status) || 0,
+          sourceId: String(event?.sourceId || event?.source?.id || "").slice(0,64),
+          eventType: String(event?.type || "").slice(0,40),
+          ...(origin ? {source: String(origin[1]).slice(-64), line: Number(origin[2]), column: Number(origin[3])} : {})
         };
         try { window.dispatchEvent(new CustomEvent("dante-map-error", {detail})); } catch {}
       };
