@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 
-const [html, nativeBridge, webBridge] = await Promise.all([
+const [html, nativeBridge, webBridge, nativeLocationPlugin, nativeLocationService, androidPatch] = await Promise.all([
   readFile(new URL("./index.html", import.meta.url), "utf8"),
   readFile(new URL("./scripts/native-bridge.js", import.meta.url), "utf8"),
-  readFile(new URL("./native-bridge.js", import.meta.url), "utf8")
+  readFile(new URL("./native-bridge.js", import.meta.url), "utf8"),
+  readFile(new URL("./android-native/src/main/java/DantePreciseLocationPlugin.java", import.meta.url), "utf8"),
+  readFile(new URL("./android-native/src/main/java/DanteLocationForegroundService.java", import.meta.url), "utf8"),
+  readFile(new URL("./scripts/patch-android-trip-alerts.mjs", import.meta.url), "utf8")
 ]);
 
 test("trip alert permissions live only in Settings, not in driver or admin trip panels", () => {
@@ -116,7 +119,7 @@ test("driver request cards show both road distances in kilometres", async () => 
   const homeState = await readFile(new URL("./driver-home-state.mjs", import.meta.url), "utf8");
   assert.match(homeState, /export function formatDriverCardDistance\(meters\)/);
   assert.match(html, /formatDriverCardDistance\(routeDistances\.pickupMeters\)/);
-  assert.match(html, /formatDriverCardDistance\(routeDistances\.destinationMeters\)/);
+  assert.match(html, /formatDriverCardDistance\(destinationMeters\)/);
   assert.match(html, /formatDriverCardDistance\(distances\.pickupMeters\)/);
   assert.match(html, /formatDriverCardDistance\(distances\.destinationMeters\)/);
 });
@@ -134,7 +137,8 @@ test("driver request cards use structured places and separate road-leg distances
   assert.match(html, /data-driver-distance-kind="pickup"/);
   assert.match(html, /data-driver-distance-kind="destination"/);
   assert.match(html, /function driverHomeRequestRoutePoints\(trip,location=latestDriverLocation\)/);
-  assert.match(html, /\.\.\.stops,trip\.destination/);
+  assert.match(homeState, /\.\.\.stops, trip\?\.destination/);
+  assert.match(html, /getDriverHomeRequestRoutePoints\(trip,location\)/);
   assert.match(html, /getDrivingRoute\(points,\{steps:true\}\)/);
 });
 
@@ -167,8 +171,8 @@ test("Mapbox preview animates all route legs and active navigation follows GPS p
   ]);
   assert.match(map, /addRoutePreview\(id, legs, options = \{\}\)/);
   assert.match(map, /const validLegs = \(legs \|\| \[\]\)\.filter\(leg => leg\?\.geometry && geoCoordinates\(leg\.geometry\)\.length > 1\)/);
-  assert.match(map, /palette\[currentLeg\] \|\| palette\[1\]/);
-  assert.match(map, /const colors = palette\[index\] \|\| palette\[1\]/);
+  assert.match(map, /palette\[currentLeg \+ Math\.max\(0,Number\(options\.legOffset\)\|\|0\)\] \|\| palette\[1\]/);
+  assert.match(map, /const colors = palette\[index \+ Math\.max\(0,Number\(options\.legOffset\)\|\|0\)\] \|\| palette\[1\]/);
   assert.match(map, /buildMovingGradient\(progress,colors\.base,colors\.highlight\)/);
   assert.doesNotMatch(map, /arrowPath\?\.setAttribute\('fill'/);
   assert.match(map, /width="42" height="42"/);
@@ -221,25 +225,61 @@ test("preview splits a complete route into ordered legs and replaces provider le
   assert.deepEqual(Array.from(normalized.legs[1].geometry.coordinates.at(-1)),[0.02,0.01]);
 });
 
-test("driver GPS uses a bounded high-accuracy watch with native fallback and precise Android location", () => {
-  assert.match(nativeBridge,/interval:\s*options\.interval\s*\?\?\s*2000/);
-  assert.match(nativeBridge,/minimumUpdateInterval:\s*options\.minimumUpdateInterval\s*\?\?\s*1500/);
-  assert.match(nativeBridge,/maximumAge:\s*options\.maximumAge\s*\?\?\s*5000/);
-  assert.match(nativeBridge,/current\.location === "granted"/);
-  const precisePermission=nativeBridge.match(/export async function requestPreciseLocationPermission\(\)\s*\{[\s\S]*?\n\}/)?.[0]||"";
-  assert.match(precisePermission,/Geolocation\.checkPermissions\(\)/);
-  assert.match(precisePermission,/requestPermissions\(\{ permissions: \["location"\] \}\)/);
-  assert.match(precisePermission,/return requested\.location === "granted"/);
-  assert.doesNotMatch(precisePermission,/coarseLocation/);
+test("driver GPS uses high-accuracy fused location while the foreground service preserves background execution", () => {
+  assert.match(nativeBridge,/registerPlugin\("DantePreciseLocation"\)/);
+  assert.match(nativeBridge,/Geolocation\.getCurrentPosition\(/);
+  assert.match(nativeBridge,/Geolocation\.watchPosition\(/);
+  assert.match(nativeBridge,/enableLocationFallback: options\.enableLocationFallback \?\? true/);
+  assert.match(nativeBridge,/DantePreciseLocation\.startTrackingService\(/);
+  assert.match(nativeBridge,/DantePreciseLocation\.stopTrackingService\(/);
+  assert.match(nativeBridge,/DantePreciseLocation\.getDiagnostics\(\)/);
+  assert.match(nativeBridge,/watchCallbackCount/);
+  assert.doesNotMatch(nativeBridge,/DantePreciseLocation\.startWatch\(/);
+  assert.match(nativeLocationPlugin,/LocationManager\.GPS_PROVIDER/);
+  assert.match(nativeLocationPlugin,/hasSystemFeature\(PackageManager\.FEATURE_LOCATION_GPS\)/);
+  assert.match(nativeLocationPlugin,/DanteLocationForegroundService\.start\(getContext\(\), intervalMs\)/);
+  assert.match(nativeLocationPlugin,/DanteLocationForegroundService\.start\(getContext\(\), intervalMs\)/);
+  assert.match(nativeLocationPlugin,/startTrackingService\(PluginCall call\)/);
+  assert.match(nativeLocationPlugin,/stopTrackingService\(PluginCall call\)/);
+  assert.match(nativeLocationPlugin,/satellitesUsedInFix/);
+  assert.doesNotMatch(nativeLocationPlugin,/requestLocationUpdates\(LocationManager\.NETWORK_PROVIDER/);
+  assert.match(nativeLocationService,/startForeground\(NOTIFICATION_ID, notification, ServiceInfo\.FOREGROUND_SERVICE_TYPE_LOCATION\)/);
+  assert.match(nativeLocationService,/DantePreciseLocationPlugin\.updateGnssStatus\(status\)/);
+  assert.match(nativeLocationService,/registerGnssStatusCallback/);
+  assert.match(androidPatch,/android\.permission\.FOREGROUND_SERVICE_LOCATION/);
+  assert.match(androidPatch,/DanteLocationForegroundService.*foregroundServiceType="location"/);
   assert.match(html,/requestPreciseLocationPermission\(\)/);
-  assert.match(html,/maximumAge:5000,timeout:20000,interval:2500,minimumUpdateInterval:1500,enableLocationFallback:true/);
+  assert.match(html,/maximumAge:0,timeout:60000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:true/);
+  assert.doesNotMatch(html,/pos\?\.provider!==["']gps["']/);
+  assert.match(html,/maxAccuracyMeters:25/);
   assert.match(html,/activeNavigation\?2000:4000/);
 });
-
+test("GNSS diagnostics remain available while fused location delivers the driver fixes",()=>{
+  assert.match(nativeLocationPlugin,/Map<String, LocationListener> activeWatches/);
+  assert.match(nativeLocationPlugin,/manager\.requestLocationUpdates\(LocationManager\.GPS_PROVIDER/);
+  assert.match(nativeLocationPlugin,/notifyListeners\("location", event\)/);
+  assert.match(nativeLocationPlugin,/watchCallbackCount/);
+  assert.match(nativeLocationPlugin,/activeWatches\.size\(\)/);
+  assert.doesNotMatch(nativeLocationService,/requestLocationUpdates\(LocationManager\.GPS_PROVIDER/);
+  assert.match(nativeLocationService,/startForeground\(NOTIFICATION_ID, notification, ServiceInfo\.FOREGROUND_SERVICE_TYPE_LOCATION\)/);
+  assert.match(nativeLocationService,/registerGnssStatusCallback/);
+});
+test("driver trip inbox updates tolerate already-processed or removed entries and record permission failures",()=>{
+  assert.match(html,/async function updateDriverTripInboxStatus\(carId,id,status\)/);
+  assert.match(html,/diagnostics\.mark\('firebase\.tripInbox\.update\.start'/);
+  assert.match(html,/current\.status===status/);
+  assert.match(html,/!current\|\|current\.status===status/);
+  assert.match(html,/firebase\.tripInbox\.update\.error/);
+  assert.match(html,/updateDriverTripInboxStatus\(carId,id,'accepted'\)/);
+  assert.match(html,/updateDriverTripInboxStatus\(carId,id,'rejected'\)/);
+});
 test("stage-one preview refreshes with smaller GPS movement and keeps its micropause", () => {
-  assert.match(html,/driverHomeDistanceMeters\(driverHomePendingRouteLastLocation,latestDriverLocation\)>25/);
+  assert.match(html,/driverHomeDistanceMeters\(driverHomePendingRouteLastLocation,routeLocation\)>25/);
   assert.match(html,/now-driverHomePendingRouteLastAttemptAt<10000/);
   assert.match(html,/durationMs:2600,pauseMs:240/);
+  assert.match(html,/function scheduleDriverHomePendingRouteGpsExpiry\(\)/);
+  assert.match(html,/age>=45000/);
+  assert.match(html,/if\(!fresh\)void ensureDriverHomePendingRoute\(true\)/);
 });
 
 test("active navigation refreshes on meaningful route age/distance or off-route deviation", () => {

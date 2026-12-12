@@ -2,7 +2,7 @@ import {buildAdminStaffModel,filterAdminStaffRows} from "../staff-state.mjs";
 
 function element(document,tag,className,text){const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=String(text);return node}
 
-export async function mount({root,loadAdminStaffData}) {
+export function mount({root,loadAdminStaffData}) {
   const list=root.querySelector("#adminStaffList"),search=root.querySelector("#adminStaffSearch");
   const count=root.querySelector("#adminStaffCount"),updated=root.querySelector("#adminStaffUpdatedAt");
   const refreshButton=root.querySelector("#adminStaffRefreshButton");
@@ -42,6 +42,6 @@ export async function mount({root,loadAdminStaffData}) {
 
   const onSearch=()=>render(),onRefresh=()=>void refresh();
   search?.addEventListener("input",onSearch);refreshButton?.addEventListener("click",onRefresh);
-  await refresh();
+  void refresh();
   return ()=>{disposed=true;requestVersion++;search?.removeEventListener("input",onSearch);refreshButton?.removeEventListener("click",onRefresh)};
 }

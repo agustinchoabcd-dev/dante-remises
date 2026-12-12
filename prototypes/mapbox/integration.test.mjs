@@ -35,7 +35,7 @@ test("the adapter contains both renderers and preserves the Leaflet fallback", (
   assert.match(adapter, /class MapboxAdapter/);
   assert.match(adapter, /class LeafletAdapter/);
   assert.match(adapter, /mapboxgl\.supported\(\)/);
-  assert.match(adapter, /return new LeafletAdapter/);
+  assert.match(adapter, /new LeafletAdapter/);
   assert.match(adapter, /addCircleMarker/);
   assert.match(adapter, /fitGeometry/);
   assert.match(adapter, /invalidateSize/);

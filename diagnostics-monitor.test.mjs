@@ -161,3 +161,150 @@ test("unhandled rejection diagnostics capture the actual source file and line",(
  assert.equal(event.details.line,123);
  assert.equal(event.details.column,45);
 });
+
+test("local diagnostics cleanup discards pending events without resetting sequence", () => {
+  const runtime = fakeRuntime();
+  const monitor = createDiagnosticsMonitor({ runtime, now: () => 1_800_000_000_000 });
+  monitor.mark("app.start");
+  monitor.mark("console.error", { name: "TypeError" });
+  assert.equal(monitor.pendingCount, 2);
+  assert.equal(monitor.clearLocal(), 2);
+  assert.equal(monitor.pendingCount, 0);
+  assert.equal(monitor.snapshot().length, 0);
+  assert.equal(monitor.syncStatus, "cleared_local");
+  monitor.mark("app.visibility", { phase: "visible" });
+  assert.equal(monitor.pendingCount, 1);
+  assert.equal(monitor.snapshot()[0].seq, 3);
+});
+
+test("diagnostics network failures expose safe attempt metadata without credentials", async () => {
+  const runtime = fakeRuntime();
+  runtime.location = { origin: "https://localhost" };
+  const monitor = createDiagnosticsMonitor({
+    runtime,
+    now: (() => { let value = 1_800_000_000_000; return () => value += 7; })(),
+    fetchImpl: async () => { throw new TypeError("Failed to fetch"); }
+  });
+  monitor.configure({
+    endpoint: "https://worker.example.test/v1/chat/diagnostics",
+    getToken: async () => "secret-firebase-token"
+  });
+  monitor.mark("app.start");
+  assert.equal(await monitor.flush(), false);
+  assert.equal(monitor.syncStatus, "network_error");
+  assert.deepEqual({
+    pageOrigin: monitor.lastAttempt.pageOrigin,
+    endpointOrigin: monitor.lastAttempt.endpointOrigin,
+    endpointPath: monitor.lastAttempt.endpointPath,
+    method: monitor.lastAttempt.method,
+    stage: monitor.lastAttempt.stage,
+    tokenAvailable: monitor.lastAttempt.tokenAvailable,
+    httpStatus: monitor.lastAttempt.httpStatus,
+    errorName: monitor.lastAttempt.errorName,
+    errorMessage: monitor.lastAttempt.errorMessage
+  }, {
+    pageOrigin: "https://localhost",
+    endpointOrigin: "https://worker.example.test",
+    endpointPath: "/v1/chat/diagnostics",
+    method: "POST",
+    stage: "fetch",
+    tokenAvailable: true,
+    httpStatus: null,
+    errorName: "TypeError",
+    errorMessage: "Failed to fetch"
+  });
+  assert.doesNotMatch(JSON.stringify(monitor.lastAttempt), /secret-firebase-token/);
+  assert.equal(monitor.pendingCount, 1);
+});
+
+test("diagnostics HTTP rejections capture the response status", async () => {
+  const runtime = fakeRuntime();
+  const monitor = createDiagnosticsMonitor({
+    runtime,
+    fetchImpl: async () => ({ ok: false, status: 403 })
+  });
+  monitor.configure({ endpoint: "https://worker.example.test/v1/chat/diagnostics", getToken: async () => "token" });
+  monitor.mark("app.start");
+  assert.equal(await monitor.flush(), false);
+  assert.equal(monitor.lastAttempt.stage, "response");
+  assert.equal(monitor.lastAttempt.httpStatus, 403);
+  assert.equal(monitor.lastAttempt.errorName, "HttpError");
+  assert.equal(monitor.syncStatus, "http_403");
+});
+
+test("diagnostics upload caps request batches by byte size and does not use keepalive", async () => {
+  const runtime = fakeRuntime();
+  const sent = [];
+  const monitor = createDiagnosticsMonitor({
+    runtime,
+    now: (() => { let value = 1_800_000_000_000; return () => value++; })(),
+    fetchImpl: async (_url, options) => {
+      const bytes = new TextEncoder().encode(options.body).byteLength;
+      sent.push({ bytes, keepalive: options.keepalive, body: JSON.parse(options.body) });
+      return { ok: true, status: 202 };
+    }
+  });
+  monitor.configure({
+    endpoint: "https://worker.example.test/v1/chat/diagnostics",
+    getToken: async () => "firebase-id-token"
+  });
+  const details = Object.fromEntries([
+    "phase", "code", "name", "children", "carId", "status", "role", "summary",
+    "source", "kind", "target", "tag", "view", "action", "service", "method",
+    "errorType", "component", "event", "state", "result"
+  ].map(key => [key, key === "summary" ? "s".repeat(120) : "x".repeat(64)]));
+  for (let i = 0; i < 120; i++) monitor.mark("ui.click", details);
+
+  while (monitor.pendingCount > 0) {
+    assert.equal(await monitor.flush(), true);
+  }
+
+  assert.ok(sent.length > 1);
+  assert.ok(sent.every(batch => batch.bytes <= 32 * 1024));
+  assert.ok(sent.every(batch => batch.keepalive !== true));
+  assert.ok(sent.every(batch => batch.body.events.length <= 120));
+  assert.deepEqual(
+    sent.flatMap(batch => batch.body.events.map(event => event.seq)),
+    Array.from({ length: 120 }, (_, index) => index + 1)
+  );
+  assert.equal(monitor.pendingCount, 0);
+  assert.equal(monitor.lastAttempt.requestBytes, sent.at(-1).bytes);
+  assert.equal(monitor.lastAttempt.batchEventCount, sent.at(-1).body.events.length);
+});
+
+test("diagnostics preserve sanitized error code and message fields",()=>{
+ const runtime=fakeRuntime();
+ const monitor=createDiagnosticsMonitor({runtime,now:()=>1_800_000_000_000});
+ monitor.mark("console.error",{errorType:"Error",errorCode:"firebase/database/permission-denied",errorMessage:"Permission denied URL EMAIL NUMBER"});
+ const event=monitor.snapshot()[0];
+ assert.equal(event.details.errorCode,"firebase/database/permission-denied");
+ assert.equal(event.details.errorMessage,"Permission denied URL EMAIL NUMBER");
+ assert.doesNotMatch(JSON.stringify(event),/secret|token|@/i);
+});
+
+test("diagnostics HTTP rejection retains the safe Worker validation reason",async()=>{
+ const runtime=fakeRuntime();
+ const monitor=createDiagnosticsMonitor({runtime,fetchImpl:async()=>({ok:false,status:400,json:async()=>({error:"Invalid diagnostic event"})})});
+ monitor.configure({endpoint:"https://worker.example.test/v1/chat/diagnostics",getToken:async()=>"token"});
+ monitor.mark("trip.push.registration",{result:"success",carId:"144"});
+ assert.equal(await monitor.flush(),false);
+ assert.equal(monitor.syncStatus,"http_400");
+ assert.equal(monitor.lastAttempt.errorName,"HttpError");
+ assert.equal(monitor.lastAttempt.errorMessage,"Invalid diagnostic event");
+ assert.equal(monitor.syncError,"HTTP 400: Invalid diagnostic event");
+ assert.equal(monitor.pendingCount,1);
+});
+test("diagnostics preserve Spanish accents in safe technical messages",()=>{
+ const runtime=fakeRuntime();
+ const monitor=createDiagnosticsMonitor({runtime,now:()=>1_800_000_000_000});
+ monitor.mark("console.error",{errorType:"Error",errorCode:"GPS_FIX_TIMEOUT",errorMessage:"No se pudo obtener ubicación GPS"});
+ assert.equal(monitor.snapshot()[0].details.errorMessage,"No se pudo obtener ubicación GPS");
+});
+test("diagnostics monitor records the location and map lifecycle event vocabulary",()=>{
+ const runtime=fakeRuntime();
+ const monitor=createDiagnosticsMonitor({runtime,now:()=>1_800_000_000_000});
+ for(const type of ["gps.watch.lifecycle","gps.fix.received","firebase.driverLocation.write.error","firebase.driverLocations.snapshot","map.driver.marker.skipped","firebase.tripInbox.update.error"]) {
+  assert.equal(monitor.mark(type,{carId:"144",code:"PERMISSION_DENIED",reason:"map_not_ready"}),true,type);
+ }
+ assert.equal(monitor.snapshot().length,6);
+});

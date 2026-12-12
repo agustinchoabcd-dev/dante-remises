@@ -26,6 +26,31 @@ function serviceForUrl(value, base) {
   }
 }
 
+function safeErrorMetadata(error, extraMessages = []) {
+  const baseMessage=error instanceof Error?error.message:(typeof error==="string"?error:(typeof error?.message==="string"?error.message:""));
+  const message=[baseMessage,...extraMessages.filter(value=>typeof value==="string")].filter(Boolean).join(" ").slice(0,500)
+    .replace(/https?:\/\/[^\s"'<>]+/gi,"URL")
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,"EMAIL")
+    .replace(/\b(?:\+?\d[\d(). -]{7,}\d)\b/g,"NUMBER")
+    .replace(/\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,"TOKEN")
+    .replace(/([?&](?:auth|token|key|api_key)=)[^&\s]+/gi,"$1REDACTED")
+    .replace(/\b[A-Za-z0-9_-]{40,}\b/g,"REDACTED")
+    .replace(/[^\p{L}\p{N}_ .,:|+()/=-]/gu," ")
+    .replace(/\s+/g," ").trim().slice(0,120);
+  const technicalMessage=/(permission|denied|unauthori[sz]ed|network|fetch|timeout|timed out|unavailable|not found|failed|failure|invalid|quota|connection|disconnected|cancelled|canceled|blocked|refused|unreachable|error|token|auth|mapbox|webgl|worker|style|tile|sprite|glyph|cors|resource|request|firebase|gps|gnss|ubicaci|chofer)/i.test(message)?message:"";
+  const code=String(error?.code||"").slice(0,80);
+  const stack=String(error?.stack||new Error().stack||"");
+  const callerStack=stack.split("\n").filter(line=>!line.includes("app-telemetry.mjs")).join("\n");
+  const match=callerStack.match(/([^/\s?#]+\.(?:m?js|html)):(\d+):(\d+)/m);
+  const source=(match?.[1]||"").slice(0,64);
+  return {
+    errorType:String(error?.name||(typeof error==="string"?"LoggedError":"")).slice(0,64),
+    ...(code&&/^[A-Za-z0-9_./-]+$/.test(code)?{errorCode:code}:{}),
+    ...(technicalMessage?{errorMessage:technicalMessage}:{}),
+    ...(source&&/^[A-Za-z0-9_.-]+$/.test(source)?{source}:{}),
+    ...(match?{line:Number(match[2]),column:Number(match[3])}:{})
+  };
+}
 export function installAppTelemetry({ runtime = globalThis, monitor } = {}) {
   if (!monitor || typeof monitor.mark !== "function") throw new TypeError("A diagnostics monitor is required");
   const doc = runtime.document;
@@ -49,6 +74,29 @@ export function installAppTelemetry({ runtime = globalThis, monitor } = {}) {
   }, true);
   listen(runtime, "online", () => monitor.mark("network.online", { networkOnline: true }));
   listen(runtime, "offline", () => monitor.mark("network.offline", { networkOnline: false }));
+  const mapErrorSeen = new Map();
+  listen(runtime, "dante-map-error", event => {
+    const detail=event?.detail||{};
+    const error=new Error(String(detail.errorMessage||"Mapbox reportó un error sin mensaje."));
+    error.name=String(detail.errorName||"Error");
+    if(detail.errorCode)error.code=String(detail.errorCode);
+    const metadata=safeErrorMetadata(error,[detail.errorMessage]);
+    const signature=JSON.stringify([metadata.errorType,metadata.errorCode,metadata.errorMessage,detail.statusCode,detail.sourceId]);
+    const now=Date.now();
+    const previous=mapErrorSeen.get(signature);
+    if(previous&&now-previous<3000)return;
+    mapErrorSeen.set(signature,now);
+    monitor.mark("map.error",{
+      component:"mapbox",
+      ...(metadata.errorType?{errorType:metadata.errorType}:{}),
+      ...(metadata.errorCode?{errorCode:metadata.errorCode}:{}),
+      ...(metadata.errorMessage?{errorMessage:metadata.errorMessage}:{}),
+      ...(Number(detail.statusCode)>0?{statusCode:Number(detail.statusCode)}:{}),
+      ...(detail.sourceId?{sourceId:String(detail.sourceId).slice(0,64)}:{}),
+      ...(detail.eventType?{eventType:String(detail.eventType).slice(0,40)}:{})
+    });
+  });
+
   listen(runtime, "pageshow", () => monitor.mark("app.lifecycle", { phase: "pageshow" }));
   listen(runtime, "pagehide", () => monitor.mark("app.lifecycle", { phase: "pagehide" }));
 
@@ -87,9 +135,15 @@ export function installAppTelemetry({ runtime = globalThis, monitor } = {}) {
     if (!original) continue;
     runtime.console[level] = (...args) => {
       original(...args);
-      const error = args.find(value => value instanceof Error);
+      const error = args.find(value => value instanceof Error) || args.find(value => value && typeof value === "object" && (typeof value.message === "string" || typeof value.code === "string" || typeof value.stack === "string" || typeof value.name === "string"));
+      const metadata=safeErrorMetadata(error,args);
       monitor.mark(`console.${level}`, {
-        errorType: error?.name || (level === "error" ? "LoggedError" : level === "warn" ? "LoggedWarning" : "")
+        errorType: metadata.errorType || (level === "error" ? "LoggedError" : level === "warn" ? "LoggedWarning" : ""),
+        ...(metadata.errorCode?{errorCode:metadata.errorCode}:{}),
+        ...(metadata.errorMessage?{errorMessage:metadata.errorMessage}:{}),
+        ...(metadata.source?{source:metadata.source}:{}),
+        ...(metadata.line?{line:metadata.line}:{}),
+        ...(metadata.column?{column:metadata.column}:{})
       });
     };
     removers.push(() => { runtime.console[level] = original; });

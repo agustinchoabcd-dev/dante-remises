@@ -42,6 +42,19 @@ body.chat-screen-open #chat .chatcompose{flex:0 0 auto!important;padding-bottom:
 body.chat-screen-open #chat .chat-peer-menu{position:fixed!important;top:calc(env(safe-area-inset-top) + 68px)!important;left:12px!important;right:12px!important;max-height:60dvh!important;overflow:auto!important}
 body.chat-screen-open #chat .chatbox,body.chat-screen-open #chat .chatbox *{transform:none!important}
 body.chat-screen-open .image-lightbox{z-index:10002!important}
+
+/* Pulido visual general: jerarquía, contraste, foco y respuesta táctil. */
+:root{--surface-elevated:#fff;--focus-ring:#15803d66;--shadow-soft:0 5px 18px rgba(16,36,24,.07)}
+.card,.choice-card,.driver-choice,.chatbox{box-shadow:var(--shadow-soft);border-color:#dce6df}
+.card,.choice-card,.driver-choice{border-radius:18px}
+button{min-height:40px;transition:transform .14s ease,box-shadow .14s ease,background-color .14s ease}
+button:active:not(:disabled){transform:translateY(1px)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+button:disabled{cursor:not-allowed;opacity:.58}
+.field select,.field input,.field textarea{border-color:#cbd8ce;border-radius:12px;transition:border-color .15s ease,box-shadow .15s ease}
+.field select:focus,.field input:focus,.field textarea:focus{border-color:#198754;box-shadow:0 0 0 3px #19875418;outline:none}
+.status{letter-spacing:.01em}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 </style>
 <style>
 .real-map{height:340px;border:1px solid #d5dfd8;border-radius:14px;overflow:hidden;margin:10px 0 14px;z-index:0}.map-search-results{position:relative;z-index:1001;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 20px #0002;max-height:190px;overflow:auto}.map-search-results button{display:block;width:100%;text-align:left;background:#fff;color:var(--ink);border-radius:0;border-bottom:1px solid var(--line);font-size:13px;font-weight:500}.map-search-results button:last-child{border-bottom:0}.map-search-results button:hover{background:#eef8f1}.map-tools{display:flex;gap:8px;flex-wrap:wrap}.map-tools button.active{background:#147342;color:#fff}.map-meta{background:#f7faf8;border:1px solid var(--line);padding:10px 12px;border-radius:10px;font-size:13px;margin:8px 0}.trip-request{border:1px solid #f2d49b;background:#fffaf0;border-radius:12px;padding:13px;margin:10px 0}.trip-request .actions{margin-top:8px}.trip-status{font-weight:750;color:#176b3a}.leaflet-container,.mapboxgl-map{font:inherit}.leaflet-control-attribution,.mapboxgl-ctrl-attrib{font-size:10px!important}.mapboxgl-ctrl-group{border-radius:10px!important;overflow:hidden;box-shadow:0 2px 10px #0003!important}.mapboxgl-ctrl-group button{min-width:30px;min-height:30px;padding:0}.driver-location-note{font-size:12px;color:var(--muted);margin:8px 0}
@@ -593,7 +606,8 @@ import { createRoleTransitionController } from "./role-transition.mjs";
 import { completeLogout } from "./session-logout.mjs";
 import { createMapRuntimeLoader } from "./map-runtime-loader.mjs";
 import { createChatRuntimeLoader } from "./chat-runtime-loader.mjs";
-import { getDriverHomeStatus, shouldRegisterDriverPresence, shouldExpandDriverCurtain, nextDriverHomeMessage, formatDriverTripPlace, formatDriverCardDistance, getDriverRequestRouteDistances, validateDriverLocationFix } from "./driver-home-state.mjs";
+import { createOperatorPresenceController } from "./operator-presence-runtime.mjs";
+import { getDriverHomeStatus, shouldRegisterDriverPresence, shouldExpandDriverCurtain, nextDriverHomeMessage, formatDriverTripPlace, formatDriverCardDistance, getDriverRequestRouteDistances, getDriverHomeRequestRoutePoints, getDriverHomeRequestRoutePlan, validateDriverLocationFix } from "./driver-home-state.mjs";
 import { loadPendingDriverTrips } from "./driver-inbox-state.mjs";
 import { getDriverNavigationTarget, getDriverNavigationProgress, shouldRerouteDriver } from "./driver-navigation-state.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-app.js";
@@ -732,7 +746,7 @@ async function unregisterDriverPushRegistration(user,role){
  }catch(error){console.warn('No se pudo desregistrar el dispositivo de alertas:',error?.status||error?.name||'Error')}
 }
 
-diagnostics.configure({endpoint:CHAT_API_BASE_URL+"/v1/chat/diagnostics",getToken:()=>auth.currentUser?.getIdToken(),getContext:()=>({role:currentRole?.role||"unknown",carId:currentRole?.carId||(currentRole?.role==="admin"?"144":"")}),client:{appVersion:"0.6.1",build:"apk195-diagnostics-fix"}});
+diagnostics.configure({endpoint:CHAT_API_BASE_URL+"/v1/chat/diagnostics",getToken:()=>auth.currentUser?.getIdToken(),getContext:()=>({role:currentRole?.role||"unknown",carId:currentRole?.carId||(currentRole?.role==="admin"?"144":"")}),client:{appVersion:"0.6.1",build:window.DANTE_BUILD_INFO?.apkVersionName||window.DANTE_BUILD_INFO?.buildNumber||window.DANTE_BUILD_INFO?.htmlVersion||"unreported"}});
 installAppTelemetry({monitor:diagnostics});
 const HOME_CENTER=[-32.0717,-64.5363];
 const DRIVER_UID_BY_CAR={'144':ADMIN_UID,'109':'7mrtHvQWCDRElEQcGQP6uLSJGTl2','137':'epd3DZKQ7LRLTO2EmJrTUKu2sf32','104':'jDrJ32nAn6hMAqghkMvpMSeVeCy1'};
@@ -818,38 +832,89 @@ function renderContent(){
 }
 
 function renderAdminOperationalHealth(){
- const root=byId('adminOperationalHealthContent');
- if(!root||!isAdminWorkspaceActive())return false;
- const online=typeof navigator==='undefined'||navigator.onLine!==false;
- const firebaseLabel=firebaseConnectedState===true?'Conectado':firebaseConnectedState===false?'Desconectado':'Pendiente de comprobar';
- const events=diagnostics.snapshot();
- const errors=events.filter(event=>event.type==='js.error'||event.type==='js.unhandled_rejection'||event.type==='console.error'||event.type.endsWith('.error')||(event.type==='firebase.operation'&&String(event.details?.action||'').endsWith('.error')));
- const latest=errors.length?errors[errors.length-1]:null;
- const pushEvents=events.filter(event=>event.type==='trip.push.registration'||event.type==='trip.push.registration.error');
- const latestPush=pushEvents.length?pushEvents[pushEvents.length-1]:null;
- const pushStatus=latestPush?(latestPush.type.endsWith('.error')?'Error al registrar el dispositivo':'Dispositivo registrado para alertas'):(byId('tripAlertRegistrationStatus')?.textContent||'Sin comprobación reportada');
- const car144=cars['144'];
- const carStatus=car144?(car144.online?'Conectado':'Desconectado')+' · '+statusText(car144):'Sin datos';
- const gpsAgeSeconds=latestDriverLocation?Math.max(0,Math.round((Date.now()-latestDriverLocation.updatedAt)/1000)):null;
- const gpsStatus=driverWatchId!==null?(latestDriverLocation?(gpsAgeSeconds>30?'Sin actualización · última ±'+latestDriverLocation.accuracy+' m hace '+gpsAgeSeconds+' s':'Activo · ±'+latestDriverLocation.accuracy+' m · hace '+gpsAgeSeconds+' s'):'Buscando primera posición'):driverWantsOnline?'Esperando señal GPS':'Inactivo';
- const tripStatus=activeTripId?'Viaje activo':'Sin viaje activo';
- const perfSummary=perf.summary().slice(0,3);
- const errorSource=latest?.details?.source?(latest.details.source+(latest.details.line?':'+latest.details.line+':'+(latest.details.column||0):'')):'';
- const lastError=latest?latest.type.replace(/\./g,' · ')+' · '+(latest.details?.code||latest.details?.name||'')+(errorSource?' · '+errorSource:'')+' · '+new Date(latest.at).toLocaleTimeString('es-AR'):'No se registran errores en esta sesión.';
- const perfRows=perfSummary.length?perfSummary.map(item=>'<div class="hint">'+esc(item.name)+' · p95 '+Math.round(item.p95Ms)+' ms · '+item.count+' mediciones</div>').join(''):'Todavía no hay suficientes mediciones.';
- root.innerHTML='<div class="grid">'+
-  '<div class="choice-card"><strong>Conectividad</strong><div class="hint">Internet: '+(online?'Disponible':'Sin conexión')+'</div><div class="hint">Firebase RTDB: '+firebaseLabel+'</div></div>'+
-  '<div class="choice-card"><strong>Coche 144</strong><div class="hint">'+esc(carStatus)+'</div></div>'+
-  '<div class="choice-card"><strong>GPS y viajes</strong><div class="hint">GPS: '+gpsStatus+'</div><div class="hint">'+tripStatus+'</div></div>'+
-  '<div class="choice-card"><strong>Alertas push</strong><div class="hint">'+esc(pushStatus)+'</div></div>'+
-  '<div class="choice-card"><strong>Diagnóstico</strong><div class="hint">Errores registrados: '+errors.length+'</div><div class="hint">Eventos de diagnóstico pendientes de sincronizar: '+diagnostics.pendingCount+'</div><div class="hint">Sincronización: '+esc(diagnostics.syncStatus)+(diagnostics.syncError?' · '+esc(diagnostics.syncError):'')+(diagnostics.lastUploadAt?' · último envío '+new Date(diagnostics.lastUploadAt).toLocaleTimeString('es-AR'):'')+'</div></div>'+
-  '<div class="choice-card"><strong>Último error registrado</strong><div class="hint">'+esc(lastError)+'</div></div>'+
-  '<div class="choice-card"><strong>Operaciones más lentas</strong>'+perfRows+'</div>'+
- '</div>';
- const updated=byId('adminOperationalHealthUpdatedAt');
- if(updated)updated.textContent='Actualizado '+new Date().toLocaleTimeString('es-AR')+' · sesión '+esc(diagnostics.sessionId.slice(0,14));
- return true;
-}
+  const root=byId('adminOperationalHealthContent');
+  if(!root||!isAdminWorkspaceActive())return false;
+  const expanded=new Set([...root.querySelectorAll('details[open][data-health-panel]')].map(item=>item.dataset.healthPanel));
+  const online=typeof navigator==='undefined'||navigator.onLine!==false;
+  const firebaseLabel=firebaseConnectedState===true?'Conectado':firebaseConnectedState===false?'Desconectado':'Pendiente de comprobar';
+  const events=diagnostics.snapshot();
+  const errors=events.filter(event=>event.type==='js.error'||event.type==='js.unhandled_rejection'||event.type==='console.error'||event.type==='console.warn'||event.type.endsWith('.error')||(event.type==='firebase.operation'&&String(event.details?.action||'').endsWith('.error')));
+  const latest=errors.length?errors[errors.length-1]:null;
+  const pushEvents=events.filter(event=>event.type==='trip.push.registration'||event.type==='trip.push.registration.error'||event.type==='trip.push.requested'||event.type==='trip.push.request.error');
+  const latestPush=pushEvents.length?pushEvents[pushEvents.length-1]:null;
+  const pushStatus=latestPush?(latestPush.type.endsWith('.error')?'Error en el flujo de alertas':latestPush.type==='trip.push.registration'?'Dispositivo registrado para alertas':'Solicitud de alerta procesada'):(byId('tripAlertRegistrationStatus')?.textContent||'Sin comprobación reportada');
+  const car144=cars['144'];
+  const gpsAgeSeconds=latestDriverLocation?Math.max(0,Math.round((Date.now()-latestDriverLocation.updatedAt)/1000)):null;
+  const gpsStatus=driverWatchId!==null?(latestDriverLocation?(gpsAgeSeconds>30?'Sin actualización · última ±'+latestDriverLocation.accuracy+' m hace '+gpsAgeSeconds+' s':'Activo · ±'+latestDriverLocation.accuracy+' m · hace '+gpsAgeSeconds+' s'):'Buscando primera posición'):driverWantsOnline?'Esperando señal GPS':'Inactivo en este dispositivo';
+  const tripStatus=activeTripId?'Viaje activo':'Sin viaje activo';
+  const perfSummary=perf.summary().filter(item=>!String(item.name||'').startsWith('gps.'));
+  const perfRecords=perf.records.slice(-80);
+  const firebaseEvents=events.filter(event=>event.type.startsWith('firebase.'));
+  const networkEvents=events.filter(event=>event.type.startsWith('network.'));
+  const gpsRecords=perfRecords.filter(record=>/^gps\./.test(record.name||""));
+  const latestErrors=errors.slice(-30).reverse();
+  const carRows=initial.map(item=>{
+   const car=cars[item.id]||{};
+   return {carId:String(item.id),online:car.online===true,status:String(car.status||'sin datos'),until:car.until||null,activeTrip:Boolean(car.activeTripId)};
+  });
+  const errorSource=latest?.details?.source?(latest.details.source+(latest.details.line?':'+latest.details.line+':'+(latest.details.column||0):'')):'';
+  const lastError=latest?latest.type+' · '+(latest.details?.code||latest.details?.name||latest.details?.errorType||'')+(errorSource?' · '+errorSource:'')+' · '+new Date(latest.at).toLocaleTimeString('es-AR'):'No se registran errores ni advertencias en esta sesión.';
+  const tone=(state)=>state==='bad'?'bad':state==='warn'?'warn':'good';
+  const panel=(id,title,state,summary,payload)=>{
+   const report=JSON.stringify({application:'Dante Remises',section:title,capturedAt:new Date().toISOString(),scope:'Diagnóstico local de la sesión actual. No incluye coordenadas GPS, mensajes, documentos ni credenciales.',status:state,summary,data:payload},null,2);
+   return '<details class="admin-health-card" data-health-panel="'+id+'"><summary><span class="admin-health-card-main"><strong>'+esc(title)+'</strong><small>'+esc(summary)+'</small></span><span class="admin-health-card-status" data-state="'+tone(state)+'">'+esc(state==='bad'?'Atención':state==='warn'?'Parcial':'Correcto')+'</span><span class="admin-health-expand-label">Ver detalle</span></summary><div class="admin-health-card-detail"><div class="admin-health-report-toolbar"><p>Informe local y exportable de este apartado.</p><button class="admin-health-copy" type="button" data-health-copy="'+id+'" aria-label="Copiar informe de '+esc(title)+'" title="Copiar logs e información">⧉</button></div><pre data-health-report="'+id+'">'+esc(report)+'</pre></div></details>';
+  };
+  const connectionState=!online||firebaseConnectedState===false?'bad':firebaseConnectedState===true?'good':'warn';
+  const firebaseState=firebaseConnectedState===false?'bad':firebaseConnectedState===true?'good':'warn';
+  const fleetOnline=carRows.filter(car=>car.online).length;
+  const gpsTone=driverWatchId!==null?(latestDriverLocation&&gpsAgeSeconds<=30?'good':'warn'):(driverWantsOnline||activeTripId?'warn':'good');
+  const pushRegistrationStatus=byId('tripAlertRegistrationStatus')?.textContent||'';
+  const pushTone=latestPush?.type.endsWith('.error')?'bad':latestPush?'good':/registrad/i.test(pushRegistrationStatus)?'good':'warn';
+  const errorTone=errors.length?'warn':'good';
+  const perfTone=perfSummary.some(item=>item.p95Ms>=1000)?'warn':'good';
+  const reports=[
+   panel('connectivity','Conectividad',connectionState,(!online?'Sin conexión a Internet': 'Internet disponible')+' · Firebase: '+firebaseLabel,{
+    internet:{online,connection:online?'Disponible':'Sin conexión'},
+    firebase:{connected:firebaseConnectedState,label:firebaseLabel},
+    recentNetworkEvents:networkEvents.slice(-40).map(event=>({at:event.at,type:event.type,details:event.details}))
+   }),
+   panel('firebase','Firebase y sincronización',firebaseState,'RTDB: '+firebaseLabel+' · eventos Firebase: '+firebaseEvents.length,{
+    realtimeDatabase:{connected:firebaseConnectedState,label:firebaseLabel},
+    diagnosticsSync:{status:diagnostics.syncStatus,pendingEvents:diagnostics.pendingCount,lastUploadAt:diagnostics.lastUploadAt||null,lastError:diagnostics.syncError||'',lastAttempt:diagnostics.lastAttempt},
+    eventCounts:firebaseEvents.reduce((counts,event)=>{counts[event.type]=(counts[event.type]||0)+1;return counts;},{}),
+    recentEvents:firebaseEvents.slice(-60).map(event=>({at:event.at,type:event.type,details:event.details}))
+   }),
+   panel('fleet-gps','Flota y GPS',gpsTone,'Coches conectados: '+fleetOnline+' de '+carRows.length+' · GPS de este dispositivo: '+gpsStatus,{
+    fleet:carRows,
+    driver144:{status:car144?statusText(car144):'Sin datos',online:car144?.online===true,activeTrip:tripStatus},
+    gps:{watchActive:driverWatchId!==null,wantsOnline:driverWantsOnline,status:gpsStatus,accuracyMeters:latestDriverLocation?.accuracy??null,ageSeconds:gpsAgeSeconds,updatedAt:latestDriverLocation?.updatedAt??null},
+    recentGpsEvents:gpsRecords.slice(-40).map(record=>({atMs:Number(record.atMs)||0,type:record.name,kind:record.type,...(Number.isFinite(record.durationMs)?{durationMs:record.durationMs}:{}),details:record.details||{}})),
+    recentGpsEventsTimeBase:"performance.now() relativo al inicio de esta sesión"
+   }),
+   panel('notifications','Alertas y notificaciones',pushTone,pushStatus,{
+    latestStatus:pushStatus,
+    registrationStatus:byId('tripAlertRegistrationStatus')?.textContent||'Sin estado visible',
+    recentPushEvents:pushEvents.slice(-40).map(event=>({at:event.at,type:event.type,details:event.details}))
+   }),
+   panel('errors','Errores y logs',errorTone,errors.length+' eventos de error/advertencia retenidos (máx. 500) · '+lastError,{
+    retainedErrorAndWarningEvents:errors.length,
+    eventWindow:{retainedEvents:events.length,capacity:diagnostics.maxEvents,firstSequence:events[0]?.seq??null,lastSequence:events.at(-1)?.seq??null},
+    latestError:lastError,
+    recentErrors:latestErrors.map(event=>({at:event.at,type:event.type,details:event.details})),
+    recentErrorSamples:latestErrors.length,recentErrorSampleLimit:30,
+    diagnosticQueue:{pending:diagnostics.pendingCount,status:diagnostics.syncStatus,lastError:diagnostics.syncError||''}
+   }),
+   panel('performance','Rendimiento',perfTone,perfSummary.length+' tipos de medición · '+(perfSummary[0]?'p95 más alto '+Math.round(perfSummary[0].p95Ms)+' ms':'sin mediciones'),{
+    summary:perfSummary.slice(0,30),
+    recentMeasurements:perfRecords
+   })
+  ];
+  root.innerHTML=reports.join('');
+  for(const id of expanded){const item=root.querySelector('details[data-health-panel="'+id+'"]');if(item)item.open=true;}
+  const updated=byId('adminOperationalHealthUpdatedAt');
+  if(updated)updated.textContent='Actualizado '+new Date().toLocaleTimeString('es-AR')+' · sesión '+esc(diagnostics.sessionId.slice(0,14))+' · '+events.length+' eventos retenidos';
+  return true;
+ }
 window.addEventListener('online',renderAdminOperationalHealth);
 window.addEventListener('offline',renderAdminOperationalHealth);
 
@@ -974,7 +1039,7 @@ let driverWantsOnline=false,driverHomeMap=null,driverHomeMapMarker=null,driverHo
 let driverHomeCurtainExpanded=false,driverHomeMessage="Estás conectado",driverHomeMessageTimer=null,driverHomeDrag=null;
 let driverHomeConnectBusy=false,driverHomeDisconnectBusy=false;
 let driverHomePendingTrips=[],driverHomeRequestMarkers=new Map(),driverInboxRenderVersion=0,driverHomeRequestDistanceCache=new Map(),driverHomeRequestDistancePending=new Map();
-let driverHomeMapUserMoved=false,driverHomeMapUserMoveUnsub=null,driverHomeFocusTripId=null,driverHomePendingRoute=null,driverHomePendingRouteTripId=null,driverHomePendingRouteLastAttemptAt=0,driverHomePendingRouteLastLocation=null,driverHomePendingRouteVersion=0,driverHomePendingRouteLoading=false,driverHomePendingRouteFailedAttempts=0,driverHomeNavigationLoading=false,driverHomeMarkerMode='dot',driverHomeLastHeading=null;
+let driverHomeMapUserMoved=false,driverHomeMapUserMoveUnsub=null,driverHomeFocusTripId=null,driverHomePendingRoute=null,driverHomePendingRouteTripId=null,driverHomePendingRouteLastAttemptAt=0,driverHomePendingRouteLastLocation=null,driverHomePendingRouteHasDriverLeg=false,driverHomePendingRouteGpsExpiryTimer=null,driverHomePendingRouteVersion=0,driverHomePendingRouteLoading=false,driverHomePendingRouteFailedAttempts=0,driverHomeNavigationLoading=false,driverHomeMarkerMode='dot',driverHomeLastHeading=null;
 let driverHomeNavigation={tripId:null,stage:null,route:null,lastAttemptAt:0,lastRerouteAt:0,rerouteCount:0,failedAttempts:0,lastProgress:0,lastStepIndex:0,lastProgressAt:0};
 let driverHomeNavigationRequestVersion=0,driverHomeMapTransitionHandler=null;
 function isDriverCapableRole(){return ['driver','admin'].includes(currentRole?.role)}
@@ -987,7 +1052,7 @@ bindRoleDom('backToDrivers','click',()=>{const tripScreen=byId('passengerTripScr
 async function initRealMap(){
  const generation=passengerViewGeneration;
  try{
-  await ensureMapRuntime();
+  const mapLoadStarted=performance.now();await ensureMapRuntime();perf.record('map.runtime.load',mapLoadStarted,performance.now(),{mapbox:window.mapboxgl?1:0,leaflet:window.L?1:0});
   if(generation!==passengerViewGeneration||!isPassengerWorkspaceActive()||!byId('realMap'))return false;
   if(!window.DanteMap||!window.DanteGeocoding||(!window.L&&!window.mapboxgl))throw new Error('MAP_RUNTIME_UNAVAILABLE');
   if(!realMap){
@@ -1052,11 +1117,32 @@ bindRoleDom('useMyLocation','click',async()=>{
 });
 bindRoleDom('pickOrigin','click',()=>{mapPickMode='origin';byId('pickOrigin').classList.add('active');byId('pickDestination').classList.remove('active');notify('Tocá el mapa para marcar el origen.')});bindRoleDom('pickDestination','click',()=>{mapPickMode='destination';byId('pickDestination').classList.add('active');byId('pickOrigin').classList.remove('active');notify('Tocá el mapa para marcar el destino.')});
 let passengerRouteRequestVersion=0;
-async function updateRoute(){if(!originPoint||!destinationPoint){byId('routeSummary').textContent='Elegí el origen y el destino para calcular el recorrido.';return}const requestVersion=++passengerRouteRequestVersion,generation=passengerViewGeneration;const points=[{lat:originPoint.lat,lon:originPoint.lon},{lat:destinationPoint.lat,lon:destinationPoint.lon}];try{const route=await window.DanteMap.getDrivingRoute(points);if(requestVersion!==passengerRouteRequestVersion||generation!==passengerViewGeneration||!isPassengerWorkspaceActive()||!realMap)return;if(routeLayer)realMap.removeLayer(routeLayer);routeLayer=realMap.addRoute('passenger-route',route.geometry,{color:'#168447',weight:6,opacity:.85});realMap.fitGeometry(route.geometry,.15);byId('routeSummary').textContent=`Recorrido estimado: ${(route.distance/1000).toFixed(1)} km · ${Math.max(1,Math.round(route.duration/60))} min · ${route.provider} (estimación de ruta, no de espera del remis).`}catch(err){if(requestVersion!==passengerRouteRequestVersion||generation!==passengerViewGeneration)return;console.error(err);byId('routeSummary').textContent='No se pudo calcular la ruta. Podés continuar si ambos puntos están seleccionados.';}}
-function watchSelectedDriver(carId){stopPassengerLocationWatch();if(liveLocationUnsub){liveLocationUnsub();liveLocationUnsub=null}const generation=passengerViewGeneration;liveLocationUnsub=onValue(ref(db,'driverLocations/'+carId),snap=>{if(generation!==passengerViewGeneration||!isPassengerWorkspaceActive()||selectedPassengerDriver!==carId)return;const loc=snap.val();if(loc&&cars[carId]?.online&&cars[carId]?.status==='libre'&&Date.now()-Number(loc.updatedAt||0)<45000){showDriverMarker(loc);if(byId('driverLocationNote'))byId('driverLocationNote').textContent='Ubicación en vivo del coche '+carId+' mientras figura Libre.'}else{if(selectedCarMarker&&realMap){realMap.removeLayer(selectedCarMarker);selectedCarMarker=null}if(byId('driverLocationNote'))byId('driverLocationNote').textContent='El coche no está compartiendo ubicación en este momento.'}},err=>console.warn('No se pudo leer la ubicación pública',err));}
+async function updateRoute(){if(!originPoint||!destinationPoint){byId('routeSummary').textContent='Elegí el origen y el destino para calcular el recorrido.';return}const requestVersion=++passengerRouteRequestVersion,generation=passengerViewGeneration;const points=[{lat:originPoint.lat,lon:originPoint.lon},{lat:destinationPoint.lat,lon:destinationPoint.lon}];try{const routeStartedAt=performance.now(),route=await window.DanteMap.getDrivingRoute(points);perf.record('map.route.calculate',routeStartedAt,performance.now(),{distanceMeters:Number(route.distance)||0});if(requestVersion!==passengerRouteRequestVersion||generation!==passengerViewGeneration||!isPassengerWorkspaceActive()||!realMap)return;if(routeLayer)realMap.removeLayer(routeLayer);routeLayer=realMap.addRoute('passenger-route',route.geometry,{color:'#168447',weight:6,opacity:.85});realMap.fitGeometry(route.geometry,.15);byId('routeSummary').textContent=`Recorrido estimado: ${(route.distance/1000).toFixed(1)} km · ${Math.max(1,Math.round(route.duration/60))} min · ${route.provider} (estimación de ruta, no de espera del remis).`}catch(err){if(requestVersion!==passengerRouteRequestVersion||generation!==passengerViewGeneration)return;console.error(err);byId('routeSummary').textContent='No se pudo calcular la ruta. Podés continuar si ambos puntos están seleccionados.';}}
+function watchSelectedDriver(carId){
+ stopPassengerLocationWatch();
+ if(liveLocationUnsub){liveLocationUnsub();liveLocationUnsub=null}
+ const generation=passengerViewGeneration;
+ diagnostics.mark('firebase.driverLocations.listener.attached',{carId});
+ liveLocationUnsub=onValue(ref(db,'driverLocations/'+carId),snap=>{
+  if(generation!==passengerViewGeneration||!isPassengerWorkspaceActive()||selectedPassengerDriver!==carId)return;
+  const loc=snap.val(),car=cars[carId]||{},accuracy=Number(loc?.accuracy),ageMs=Date.now()-Number(loc?.updatedAt||0);
+  diagnostics.mark('firebase.driverLocations.snapshot',{carId,locationAvailable:!!loc,online:car.online===true,status:String(car.status||'unknown'),accuracyMeters:Number.isFinite(accuracy)?accuracy:0,ageMs:Number.isFinite(ageMs)?Math.max(0,ageMs):0});
+  if(loc&&car.online&&car.status==='libre'&&Number.isFinite(accuracy)&&accuracy<=50&&ageMs<45000){
+   const hadMarker=!!selectedCarMarker,rendered=showDriverMarker(loc);
+   diagnostics.mark(rendered?(hadMarker?'map.driver.marker.update':'map.driver.marker.add'):'map.driver.marker.skipped',{carId,reason:rendered?'rendered':'map_not_ready',accuracyMeters:accuracy,ageMs:Math.max(0,ageMs)});
+   if(byId('driverLocationNote'))byId('driverLocationNote').textContent='Ubicación en vivo del coche '+carId+' mientras figura Libre.';
+  }else{
+   if(selectedCarMarker&&realMap){realMap.removeLayer(selectedCarMarker);selectedCarMarker=null;diagnostics.mark('map.driver.marker.remove',{carId,reason:!loc?'no_location':!car.online?'driver_offline':car.status!=='libre'?'driver_not_free':'invalid_or_stale_location'})}
+   if(byId('driverLocationNote'))byId('driverLocationNote').textContent='El coche no está compartiendo ubicación en este momento.';
+  }
+ },err=>{
+  diagnostics.mark('firebase.driverLocations.error',{carId,code:String(err?.code||err?.name||'UNKNOWN')});
+  console.warn('No se pudo leer la ubicación pública',err);
+ });
+}
 async function calculateTripAlertRoadDistances(carId,origin,destination){
  const result={originDistanceMeters:null,destinationDistanceMeters:null};let driverLocation=null;
- try{const snapshot=await get(ref(db,'driverLocations/'+carId)),candidate=snapshot.val(),age=Date.now()-Number(candidate?.updatedAt||0),accuracy=Number(candidate?.accuracy);if(candidate&&age>=0&&age<45000&&Number.isFinite(Number(candidate.lat))&&Number.isFinite(Number(candidate.lon))&&(!Number.isFinite(accuracy)||accuracy<=200))driverLocation={lat:Number(candidate.lat),lon:Number(candidate.lon)}}catch(error){console.warn('No se pudo leer el GPS reciente del coche para la alerta:',error?.code||error?.name||'Error')}
+ try{const snapshot=await get(ref(db,'driverLocations/'+carId)),candidate=snapshot.val(),age=Date.now()-Number(candidate?.updatedAt||0),accuracy=Number(candidate?.accuracy);if(candidate&&age>=0&&age<45000&&Number.isFinite(Number(candidate.lat))&&Number.isFinite(Number(candidate.lon))&&Number.isFinite(accuracy)&&accuracy<=75)driverLocation={lat:Number(candidate.lat),lon:Number(candidate.lon)}}catch(error){console.warn('No se pudo leer el GPS reciente del coche para la alerta:',error?.code||error?.name||'Error')}
  try{
   const originPoint={lat:Number(origin?.lat),lon:Number(origin?.lon)},destinationPoint={lat:Number(destination?.lat),lon:Number(destination?.lon)};
   if(![originPoint.lat,originPoint.lon,destinationPoint.lat,destinationPoint.lon].every(Number.isFinite))throw new Error('TRIP_ROUTE_COORDINATES_MISSING');
@@ -1072,8 +1158,20 @@ async function calculateTripAlertRoadDistances(carId,origin,destination){
  }catch(error){diagnostics.mark('trip.push.road-distances.error',{code:error?.name||'ROUTE_CALCULATION_FAILED'});console.warn('No se pudieron calcular las distancias viales para la alerta:',error?.message||error)}
  return result;
 }
-function showDriverMarker(loc){if(!realMap)return;const point={lat:Number(loc.lat),lon:Number(loc.lon)};if(!Number.isFinite(point.lat)||!Number.isFinite(point.lon))return;if(loc.updatedAt&&Date.now()-Number(loc.updatedAt)>45000){if(selectedCarMarker&&realMap){realMap.removeLayer(selectedCarMarker);selectedCarMarker=null}if(byId('driverLocationNote'))byId('driverLocationNote').textContent='La ubicación del coche está desactualizada; esperando una nueva señal GPS.';return}if(selectedCarMarker)selectedCarMarker.setLatLng(point);else selectedCarMarker=realMap.addCircleMarker('selected-driver',point,{radius:9,color:'#fff',weight:3,fillColor:'#176b3a',fillOpacity:1,popup:'Ubicación del remis seleccionado'});}
-function stopPassengerLocationWatch(){if(liveLocationUnsub){liveLocationUnsub();liveLocationUnsub=null}if(selectedCarMarker&&realMap){realMap.removeLayer(selectedCarMarker);selectedCarMarker=null}}
+function showDriverMarker(loc){
+ if(!realMap)return false;
+ const point={lat:Number(loc.lat),lon:Number(loc.lon)};
+ if(!Number.isFinite(point.lat)||!Number.isFinite(point.lon))return false;
+ if(loc.updatedAt&&Date.now()-Number(loc.updatedAt)>45000){
+  if(selectedCarMarker&&realMap){realMap.removeLayer(selectedCarMarker);selectedCarMarker=null}
+  if(byId('driverLocationNote'))byId('driverLocationNote').textContent='La ubicación del coche está desactualizada; esperando una nueva señal GPS.';
+  return false;
+ }
+ if(selectedCarMarker)selectedCarMarker.setLatLng(point);
+ else selectedCarMarker=realMap.addCircleMarker('selected-driver',point,{radius:9,color:'#fff',weight:3,fillColor:'#176b3a',fillOpacity:1,popup:'Ubicación del remis seleccionado'});
+ return !!selectedCarMarker;
+}
+function stopPassengerLocationWatch(){if(liveLocationUnsub){liveLocationUnsub();liveLocationUnsub=null}if(selectedCarMarker&&realMap){realMap.removeLayer(selectedCarMarker);selectedCarMarker=null;diagnostics.mark('map.driver.marker.remove',{reason:'watch_stopped'})}}
 bindRoleDom('requestSelectedDriver','click',async()=>{
  const c=cars[selectedPassengerDriver];
  if(!currentUser||!isPassengerWorkspaceActive()){notify('Iniciá sesión como pasajero para solicitar un viaje.');return}
@@ -1444,7 +1542,7 @@ function showView(v){
  const greetingView=workspaceRole==='passenger'?v==='pasajero':workspaceRole==='driver'?v==='chofer':workspaceRole==='operator'?v==='central':workspaceRole==='admin'?v==='central':false;
  byId('postLoginGreeting').classList.toggle('hidden',!greetingView);
  if(greetingView&&currentUser)void welcomeUser(currentUser);
- if(v==='chat')void loadChatView().catch(error=>{console.error('No se pudo cargar el chat:',error);setChatStatus('No se pudo cargar el módulo de chat. Revisá tu conexión e intentá nuevamente.')});else stopChatPolling();
+ const chatViewToken=++chatViewGeneration;if(v==='chat')void loadChatView(chatViewToken).catch(error=>{console.error('No se pudo cargar el chat:',error);setChatStatus('No se pudo cargar el módulo de chat. Revisá tu conexión e intentá nuevamente.')});else stopChatPolling();
  if(v==='inicio'&&isDriverCapableRole())scheduleDriverHomeMapInit();
  if(v==='chofer')void ensureDriverTripAlertPermissions();
  if(v==='configuracion'&&['driver','admin'].includes(currentRole?.role))void refreshTripAlertPermissionStatus();
@@ -1572,40 +1670,71 @@ function driverHomeNavigationFitPadding(){
  const heading=latestDriverLocation?.heading;
  return {...values,bearing:heading!==null&&heading!==undefined&&Number.isFinite(Number(heading))?Number(heading):undefined};
 }
+function clearDriverHomePendingRouteGpsExpiry(){
+ if(driverHomePendingRouteGpsExpiryTimer!==null){window.clearTimeout(driverHomePendingRouteGpsExpiryTimer);driverHomePendingRouteGpsExpiryTimer=null;}
+}
+function scheduleDriverHomePendingRouteGpsExpiry(){
+ clearDriverHomePendingRouteGpsExpiry();
+ if(activeTripId||!driverHomePendingTrips.length||!latestDriverLocation)return;
+ const age=Math.max(0,Date.now()-Number(latestDriverLocation.updatedAt||0));
+ if(age>=45000||Number(latestDriverLocation.accuracy)>25)return;
+ const delay=Math.max(0,45000-age)+60;
+ driverHomePendingRouteGpsExpiryTimer=window.setTimeout(()=>{
+  driverHomePendingRouteGpsExpiryTimer=null;
+  if(activeTripId||!driverHomePendingTrips.length)return;
+  const fresh=latestDriverLocation&&Date.now()-Number(latestDriverLocation.updatedAt||0)<45000&&Number(latestDriverLocation.accuracy)<=25;
+  if(!fresh)void ensureDriverHomePendingRoute(true);
+ },delay);
+}
 async function ensureDriverHomePendingRoute(force=false){
- if(!driverHomeMap||activeTripId||!latestDriverLocation||Date.now()-Number(latestDriverLocation.updatedAt||0)>=45000||!driverHomePendingTrips.length)return false;
+ if(activeTripId||!driverHomePendingTrips.length){clearDriverHomePendingRouteGpsExpiry();return false;}
+ if(!driverHomeMap)return false;
+ scheduleDriverHomePendingRouteGpsExpiry();
  const trip=driverHomePendingTrips.find(item=>String(item.tripId)===String(driverHomeFocusTripId))||driverHomePendingTrips[0];
- const points=driverHomeRequestRoutePoints(trip,latestDriverLocation);
+ const gpsFresh=latestDriverLocation&&Date.now()-Number(latestDriverLocation.updatedAt||0)<45000&&Number(latestDriverLocation.accuracy)<=25;
+ const routeLocation=gpsFresh?latestDriverLocation:null;
+ if(!routeLocation)clearDriverHomePendingRouteGpsExpiry();
+ const routePlan=getDriverHomeRequestRoutePlan(trip,routeLocation);
+ const points=routePlan.points;
  if(!driverHomeRequestRouteCoordinates(trip)||points.some(point=>!Number.isFinite(Number(point.lat))||!Number.isFinite(Number(point.lon))))return false;
  const now=Date.now(),same=driverHomePendingRouteTripId===String(trip.tripId);
- const moved=same&&driverHomePendingRouteLastLocation&&driverHomeDistanceMeters(driverHomePendingRouteLastLocation,latestDriverLocation)>25;
-  if(!force&&same&&driverHomePendingRouteLoading)return false;
-  if(!force&&same&&driverHomePendingRouteFailedAttempts>=3)return false;
-  if(!force&&same&&driverHomePendingRoute&&!moved&&now-driverHomePendingRouteLastAttemptAt<12000)return true;
-  if(force)driverHomePendingRouteFailedAttempts=0;
-  if(!force&&same&&now-driverHomePendingRouteLastAttemptAt<10000)return false;
-  const version=++driverHomePendingRouteVersion;
+ const routeModeChanged=same&&!!driverHomePendingRoute&&driverHomePendingRouteHasDriverLeg!==routePlan.hasDriverLeg;
+ const moved=!!(same&&routeLocation&&driverHomePendingRouteLastLocation&&driverHomeDistanceMeters(driverHomePendingRouteLastLocation,routeLocation)>25);
+ if(!force&&same&&driverHomePendingRouteLoading)return false;
+ if(!force&&same&&driverHomePendingRouteFailedAttempts>=3&&!routeModeChanged)return false;
+ if(!force&&same&&driverHomePendingRoute&&!routeModeChanged&&!moved&&now-driverHomePendingRouteLastAttemptAt<12000)return true;
+ if(force)driverHomePendingRouteFailedAttempts=0;
+ if(!force&&same&&!routeModeChanged&&now-driverHomePendingRouteLastAttemptAt<10000)return false;
+ const version=++driverHomePendingRouteVersion;
  driverHomePendingRouteTripId=String(trip.tripId);
  driverHomePendingRouteLastAttemptAt=now;
- driverHomePendingRouteLastLocation={lat:latestDriverLocation.lat,lon:latestDriverLocation.lon};
- // Keep the last valid preview visible while the next GPS-based route is calculated.
+ driverHomePendingRouteLastLocation=routeLocation?{lat:routeLocation.lat,lon:routeLocation.lon}:null;
  driverHomePendingRouteLoading=true;
  try{
-  const route=await getDriverHomeRequestRoute(trip,latestDriverLocation);
+  const route=await getDriverHomeRequestRoute(trip,routeLocation);
   if(version!==driverHomePendingRouteVersion||activeTripId||!driverHomeMap||!driverHomePendingTrips.some(item=>String(item.tripId)===String(trip.tripId)))return false;
-  const gpsStillFresh=latestDriverLocation&&Date.now()-Number(latestDriverLocation.updatedAt||0)<45000;
+  if(routeLocation){
+   const gpsStillFresh=latestDriverLocation&&Date.now()-Number(latestDriverLocation.updatedAt||0)<45000&&Number(latestDriverLocation.accuracy)<=25;
    if(!gpsStillFresh||driverHomeDistanceMeters(driverHomePendingRouteLastLocation,latestDriverLocation)>75){driverHomePendingRouteLoading=false;return false;}
+  }
   const previewLegs=route.legs||[];
-  if(previewLegs.length!==points.length-1||previewLegs.some(leg=>!leg?.geometry?.coordinates||leg.geometry.coordinates.length<2))throw new Error('La ruta previa no contiene todos los tramos; se evita mostrar un recorrido parcial o una animación incompleta.');
+  if(previewLegs.length!==routePlan.expectedLegs||previewLegs.some(leg=>!leg?.geometry?.coordinates||leg.geometry.coordinates.length<2))throw new Error('La ruta previa no contiene todos los tramos; se evita mostrar un recorrido parcial o una animación incompleta.');
   if(typeof driverHomeMap.addRoutePreview!=='function')throw new Error('El mapa activo no admite la animación de vista previa.');
   const routeDistances=getDriverRequestRouteDistances(route);
-  updateDriverHomeRequestDistanceLabels(trip.tripId,routeDistances.pickupMeters===null?'Distancia no disponible':formatDriverCardDistance(routeDistances.pickupMeters),routeDistances.destinationMeters===null?'Distancia no disponible':formatDriverCardDistance(routeDistances.destinationMeters));
-  // Commit the new route only after every leg has passed validation.
-   const hadPreview=same&&!!driverHomePendingRoute;
-   driverHomeMap.addRoutePreview('driver-home-pending-route',previewLegs,{durationMs:2600,pauseMs:240,weight:6,opacity:.94});
-   driverHomePendingRoute=route;driverHomePendingRouteLoading=false;driverHomePendingRouteFailedAttempts=0;
-   if(!hadPreview&&!driverHomeMapUserMoved)driverHomeMap.fitGeometry(route.geometry,driverHomeFitPadding(),points);
-   return true;
+  const pickupDistance=routePlan.hasDriverLeg
+   ?(routeDistances.pickupMeters===null?'Distancia no disponible':formatDriverCardDistance(routeDistances.pickupMeters))
+   :'Esperando GPS';
+  const destinationMeters=routePlan.hasDriverLeg?routeDistances.destinationMeters:routeDistances.totalRouteMeters;
+  const destinationDistance=Number.isFinite(destinationMeters)&&destinationMeters>=0?formatDriverCardDistance(destinationMeters):'Distancia no disponible';
+  updateDriverHomeRequestDistanceLabels(trip.tripId,pickupDistance,destinationDistance);
+  const hadPreview=same&&!!driverHomePendingRoute&&!routeModeChanged;
+  driverHomeMap.addRoutePreview('driver-home-pending-route',previewLegs,{durationMs:2600,pauseMs:240,weight:6,opacity:.94,legOffset:routePlan.legOffset});
+  driverHomePendingRoute=route;
+  driverHomePendingRouteHasDriverLeg=routePlan.hasDriverLeg;
+  driverHomePendingRouteLoading=false;driverHomePendingRouteFailedAttempts=0;
+  if(!hadPreview&&!driverHomeMapUserMoved)driverHomeMap.fitGeometry(route.geometry,driverHomeFitPadding(),points);
+  if(!routePlan.hasDriverLeg&&latestDriverLocation&&Date.now()-Number(latestDriverLocation.updatedAt||0)<45000)void ensureDriverHomePendingRoute(true);
+  return true;
  }catch(error){
   if(version!==driverHomePendingRouteVersion)return false;
   driverHomePendingRouteLoading=false;driverHomePendingRouteFailedAttempts++;
@@ -1633,7 +1762,7 @@ async function focusDriverHomeMap(){
   return true;
  }
  if(driverHomePendingRouteLoading){driverHomePendingRouteVersion++;driverHomePendingRouteLoading=false;}
- driverHomePendingRoute=null;
+ driverHomePendingRoute=null;driverHomePendingRouteHasDriverLeg=false;clearDriverHomePendingRouteGpsExpiry();
  driverHomeMap.removeRoute('driver-home-pending-route');
  return await ensureDriverHomePendingRoute(true);
 }
@@ -1642,7 +1771,7 @@ async function showDriverTripOnHome(trip,id){
  if(!driverHomePendingTrips.some(item=>String(item.tripId)===String(id)))driverHomePendingTrips=[...driverHomePendingTrips,{...trip,tripId:id}];
  driverHomeFocusTripId=String(id);
  driverHomeMapUserMoved=false;
- driverHomePendingRoute=null;
+ driverHomePendingRoute=null;driverHomePendingRouteHasDriverLeg=false;clearDriverHomePendingRouteGpsExpiry();
  driverHomePendingRouteTripId=null;
  driverHomeMap?.removeRoute('driver-home-pending-route');
  renderDriverHomeRequests(driverHomePendingTrips);
@@ -1659,7 +1788,7 @@ function renderDriverHomeRequests(trips){
  if(!driverHomePendingTrips.some(item=>String(item.tripId)===String(driverHomeFocusTripId)))driverHomeFocusTripId=String(driverHomePendingTrips[0]?.tripId||'');
  if(previousFocus!==driverHomeFocusTripId){
   driverHomeMapUserMoved=false;
-  driverHomePendingRoute=null;
+  driverHomePendingRoute=null;driverHomePendingRouteHasDriverLeg=false;clearDriverHomePendingRouteGpsExpiry();
   driverHomePendingRouteTripId=null;
   driverHomePendingRouteFailedAttempts=0;
   driverHomePendingRouteVersion++;
@@ -1675,7 +1804,7 @@ function renderDriverHomeRequests(trips){
   panel.classList.add('hidden');
   list.textContent='No hay solicitudes pendientes.';
   driverHomePendingRouteVersion++;
-  driverHomePendingRoute=null;
+  driverHomePendingRoute=null;driverHomePendingRouteHasDriverLeg=false;clearDriverHomePendingRouteGpsExpiry();
   driverHomePendingRouteTripId=null;
   driverHomePendingRouteLoading=false;driverHomePendingRouteFailedAttempts=0;
   driverHomeMap?.removeRoute('driver-home-pending-route');
@@ -1743,8 +1872,7 @@ function updateDriverHomeRequestDistanceLabels(id,pickupText,destinationText){
  });
 }
 function driverHomeRequestRoutePoints(trip,location=latestDriverLocation){
- const stops=Array.isArray(trip?.stops)?trip.stops:[];
- return [...(location?[location]:[]),trip.origin,...stops,trip.destination].map(point=>({lat:Number(point?.lat),lon:Number(point?.lon)}));
+ return getDriverHomeRequestRoutePoints(trip,location);
 }
 function driverHomeRequestRouteCoordinates(trip){
  const stops=Array.isArray(trip?.stops)?trip.stops:[];
@@ -1891,7 +2019,7 @@ function destroyDriverHomeMap(){
  if(driverHomeMapUserMoveUnsub){try{driverHomeMapUserMoveUnsub()}catch{}driverHomeMapUserMoveUnsub=null}
  driverHomeNavigationRequestVersion++;driverHomeNavigationLoading=false;driverHomeNavigation.lastAttemptAt=0;
  if(driverHomeMap){try{driverHomeMap.remove()}catch(error){console.warn('No se pudo desmontar el mapa de Inicio:',error)}}
- driverHomeMap=null;driverHomeMapMarker=null;driverHomeMapFirstFix=false;driverHomeMarkerMode='dot';driverHomeRequestMarkers.clear();driverHomeMapUserMoved=false;driverHomePendingRouteVersion++;driverHomePendingRoute=null;driverHomePendingRouteTripId=null;driverHomePendingRouteLoading=false;byId('driverHomeRecenterButton')?.classList.add('hidden');
+ driverHomeMap=null;driverHomeMapMarker=null;driverHomeMapFirstFix=false;driverHomeMarkerMode='dot';driverHomeRequestMarkers.clear();driverHomeMapUserMoved=false;driverHomePendingRouteVersion++;driverHomePendingRoute=null;driverHomePendingRouteHasDriverLeg=false;clearDriverHomePendingRouteGpsExpiry();driverHomePendingRouteTripId=null;driverHomePendingRouteLoading=false;byId('driverHomeRecenterButton')?.classList.add('hidden');
 }
 function refitDriverHomeRoute(){
  if(!driverHomeMap||driverHomeMapUserMoved)return;
@@ -2087,14 +2215,16 @@ async function startDriverGps(){
    perf.mark('gps.permission.unavailable');
    return;
   }
-  const watchOptions={enableHighAccuracy:true,maximumAge:5000,timeout:20000,interval:2500,minimumUpdateInterval:1500,enableLocationFallback:true};
-  let watchId=null;
+  const watchOptions={enableHighAccuracy:true,maximumAge:0,timeout:60000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:true};
+  let watchId=null;const gpsAcquisitionStartedAt=performance.now();let firstGpsFixRecorded=false;
   const onPosition=async pos=>{
    if(watchId===null||driverWatchId!==watchId||gpsGeneration!==driverGpsGeneration||currentUser?.uid!==gpsUid||currentRole?.role!==gpsRole||(['driver','admin'].includes(gpsRole)&&!driverWantsOnline&&!activeTripId))return;
    const now=Date.now();
-   const validated=validateDriverLocationFix(pos,{previous:latestDriverLocation,now,maxAccuracyMeters:100,maxAgeMs:30_000,maxSpeedMetersPerSecond:70});
+   const positionAgeMs=Number.isFinite(Number(pos?.timestamp))?Math.max(0,now-Number(pos.timestamp)):0;
+   perf.mark('gps.fix.received',{provider:String(pos?.provider||'unknown'),accuracyMeters:Number(pos?.coords?.accuracy)||0,ageMs:positionAgeMs});
+   const validated=validateDriverLocationFix(pos,{previous:latestDriverLocation,now,maxAccuracyMeters:25,maxAgeMs:30_000,maxSpeedMetersPerSecond:70});
    if(!validated.accepted){
-    perf.mark('gps.fix.rejected',{accuracyMeters:validated.accuracyMeters??0,ageMs:validated.ageMs??0});
+    perf.mark('gps.fix.rejected',{accuracyMeters:validated.accuracyMeters??0,ageMs:validated.ageMs??0,provider:pos?.provider||'browser',reasonCode:validated.reason==='poor_accuracy'?1:validated.reason==='stale_fix'?2:validated.reason==='implausible_jump'?3:4});
     if(byId('driverGpsStatus')){
      byId('driverGpsStatus').textContent=validated.reason==='poor_accuracy'
       ?'GPS buscando precisión · señal actual ±'+Math.round(validated.accuracyMeters||0)+' m'
@@ -2105,7 +2235,7 @@ async function startDriverGps(){
    const loc=validated.location;
    driverGpsRetryAttempts=0;
    if(driverGpsRetryTimer!==null){window.clearTimeout(driverGpsRetryTimer);driverGpsRetryTimer=null}
-   perf.mark('gps.fix.accepted',{accuracyMeters:loc.accuracy,ageMs:validated.ageMs});
+   if(!firstGpsFixRecorded){firstGpsFixRecorded=true;perf.record('gps.fix.first',gpsAcquisitionStartedAt,performance.now(),{accuracyMeters:loc.accuracy,ageMs:validated.ageMs,provider:pos?.provider||'browser'});}perf.mark('gps.fix.accepted',{accuracyMeters:loc.accuracy,ageMs:validated.ageMs,provider:pos?.provider||'browser'});
    if(byId('driverGpsStatus'))byId('driverGpsStatus').textContent='GPS activo · precisión ±'+loc.accuracy+' m';
    const carId=currentDriverCarId(),car=cars[carId];
    updateDriverHomeLocation(loc);
@@ -2120,6 +2250,8 @@ async function startDriverGps(){
    driverLocationWriteAt=now;
    driverLocationWriteInFlight=true;
    const writeStartedAt=performance.now();
+   const locationKind=activeNavigation?'trip':'public';
+   diagnostics.mark('firebase.driverLocation.write.start',{carId,kind:locationKind});
    try{
     const locationRef=ref(db,locationPath);
     if(!driverLocationDisconnectPaths.has(locationPath)){
@@ -2134,9 +2266,11 @@ async function startDriverGps(){
     if(gpsGeneration!==driverGpsGeneration||currentUser?.uid!==gpsUid||(!driverWantsOnline&&!activeTripId))return;
     await set(locationRef,loc);
     if(gpsGeneration!==driverGpsGeneration)return;
+    diagnostics.mark('firebase.driverLocation.write.success',{carId,kind:locationKind,durationMs:Math.max(0,performance.now()-writeStartedAt)});
     perf.record('gps.location.write',writeStartedAt,performance.now(),{accuracyMeters:loc.accuracy});
     if(byId('driverGpsStatus'))byId('driverGpsStatus').textContent='GPS activo · precisión ±'+loc.accuracy+' m · '+new Date(loc.updatedAt).toLocaleTimeString('es-AR');
    }catch(err){
+    diagnostics.mark('firebase.driverLocation.write.error',{carId,kind:locationKind,code:String(err?.code||err?.name||'UNKNOWN')});
     console.error('No se pudo compartir la ubicación del chófer:',err);
     perf.mark('gps.location.write.error');
     if(byId('driverGpsStatus'))byId('driverGpsStatus').textContent='GPS activo, pero no se pudo sincronizar la ubicación. Reintentando…';
@@ -2146,17 +2280,36 @@ async function startDriverGps(){
    if(watchId===null||driverWatchId!==watchId||gpsGeneration!==driverGpsGeneration)return;
    driverWatchId=null;
    clearWatch(watchId);
-   const nativeErrorCode=String(error?.code||'');
-   perf.mark('gps.watch.error',{code:nativeErrorCode==='OS-PLUG-GLOC-0007'?7:Number(nativeErrorCode)||0});
+   const nativeErrorCode=String(error?.code||String(error?.message||'').split(':')[0]||'');
+   const nativeCodeMatch=nativeErrorCode.match(/^OS-PLUG-GLOC-(\d{4})$/);
+   const isNativePluginError=!!nativeCodeMatch;
+   const normalizedCode=nativeCodeMatch?Number(nativeCodeMatch[1]):Number(nativeErrorCode)||0;
    const message=String(error?.message||'');
+   const gpsProviderDisabled=nativeErrorCode==='GPS_PROVIDER_DISABLED'||message.includes('GPS_PROVIDER_DISABLED');
+   const gpsHardwareUnavailable=nativeErrorCode==='GPS_HARDWARE_UNAVAILABLE'||message.includes('GPS_HARDWARE_UNAVAILABLE');
+   const gpsFixTimedOut=nativeErrorCode==='GPS_FIX_TIMEOUT'||message.includes('GPS_FIX_TIMEOUT');
+   const permissionDenied=(isNativePluginError&&normalizedCode===3)||error?.code===1||/permission|denied/i.test(message);
+   const servicesDisabled=(isNativePluginError&&(normalizedCode===7||normalizedCode===17))||/disabled|not enabled|services.*off|gps.*off/i.test(message);
+   const timedOut=(isNativePluginError&&normalizedCode===10)||error?.code===3;
+   perf.mark('gps.watch.error',{code:normalizedCode});
+   diagnostics.mark('gps.watch.error',{code:nativeErrorCode,errorCode:String(normalizedCode),errorMessage:message.slice(0,120)});
+    diagnostics.mark('gps.watch.lifecycle',{phase:'error',provider:'gps',code:nativeErrorCode});
    if(byId('driverGpsStatus')){
-    byId('driverGpsStatus').textContent=error?.code===1||/permission|denied/i.test(message)
-     ?'Permiso de ubicación denegado. Habilitalo en Ajustes de Android.'
-     :/disabled|not enabled|services.*off|gps.*off/i.test(message)
+    byId('driverGpsStatus').textContent=permissionDenied
+     ?'Permiso de ubicación precisa denegado. Habilitalo en Ajustes de Android.'
+     :gpsProviderDisabled
+      ?'El GPS del dispositivo está desactivado. Activá la ubicación GPS en Ajustes de Android.'
+      :gpsHardwareUnavailable
+       ?'Este dispositivo no informa un receptor GPS/GNSS disponible.'
+       :gpsFixTimedOut
+        ?'No se obtuvo fijación GPS/GNSS. Salí al aire libre con vista despejada del cielo y esperá la señal.'
+     :servicesDisabled
       ?'Activá la ubicación del dispositivo y volvé a intentar.'
-      :'Se perdió la señal GPS. Reintentando automáticamente…';
+       :timedOut
+       ?'No se obtuvo una señal GPS a tiempo. Esperando una lectura precisa y reintentando…'
+       :'No se pudo obtener una posición GPS precisa. Reintentando automáticamente…';
    }
-   if(!(error?.code===1||/permission|denied/i.test(message)))scheduleDriverGpsRetry(gpsUid,gpsRole);
+   if(!permissionDenied)scheduleDriverGpsRetry(gpsUid,gpsRole);
   };
   watchId=watchPosition(onPosition,onWatchError,watchOptions);
   driverWatchId=watchId;
@@ -2167,10 +2320,12 @@ async function startDriverGps(){
    return;
   }
   driverLocationWriteAt=0;
-  perf.mark('gps.watch.started',{intervalMs:watchOptions.interval,maximumAgeMs:watchOptions.maximumAge});
+  perf.mark('gps.watch.handle_created',{intervalMs:watchOptions.interval,maximumAgeMs:watchOptions.maximumAge,provider:isNativePlatform()?'gps':'browser'});
+   diagnostics.mark('gps.watch.lifecycle',{phase:'js_handle_created',provider:isNativePlatform()?'gps':'browser'});
  }catch(error){
   driverWatchId=null;
   perf.mark('gps.watch.start.error',{});
+   diagnostics.mark('gps.watch.lifecycle',{phase:'start_error',code:String(error?.code||error?.name||'UNKNOWN')});
   if(byId('driverGpsStatus'))byId('driverGpsStatus').textContent='No se pudo iniciar GPS. Comprobá permisos y ubicación del dispositivo.';
   console.warn('No se pudo iniciar el seguimiento GPS:',error);
   scheduleDriverGpsRetry(gpsUid,gpsRole);
@@ -2401,6 +2556,27 @@ window.addEventListener('focus',processNativeTripActionWhenVisible);
 window.addEventListener('pageshow',processNativeTripActionWhenVisible);
 document.addEventListener('resume',processNativeTripActionWhenVisible);
 document.addEventListener('visibilitychange',processNativeTripActionWhenVisible);
+async function updateDriverTripInboxStatus(carId,id,status){
+ const inboxRef=ref(db,`tripInbox/${carId}/${id}`);
+ diagnostics.mark('firebase.tripInbox.update.start',{carId,action:status});
+ try{
+  await update(inboxRef,{status});
+  diagnostics.mark('firebase.tripInbox.update.success',{carId,action:status});
+  return true;
+ }catch(error){
+  if(error?.code==='PERMISSION_DENIED'){
+   try{
+    const snapshot=await get(inboxRef),current=snapshot.val();
+    if(!current||current.status===status){
+     diagnostics.mark('firebase.tripInbox.update.success',{carId,action:status,reason:current?'already_applied':'entry_missing'});
+     return true;
+    }
+   }catch{}
+  }
+  diagnostics.mark('firebase.tripInbox.update.error',{carId,action:status,code:String(error?.code||error?.name||'UNKNOWN')});
+  throw error;
+ }
+}
 async function handleDriverTripDecision(id,decision){
  if(currentRole?.role==='admin'&&!byId('driverActiveTrip')){
    const switched=await adminWorkspaceController?.openDriverWorkspace();
@@ -2420,7 +2596,7 @@ async function handleDriverTripDecision(id,decision){
  if(decision==='reject'){
   try{
    await update(ref(db,'trips/'+id),{status:'rejected',updatedAt:Date.now()});
-   await update(ref(db,`tripInbox/${carId}/${id}`),{status:'rejected'});
+   await updateDriverTripInboxStatus(carId,id,'rejected');
    byId('driverActiveTrip')?.classList.add('hidden');
    await dismissNativeTripAlert();notify('Solicitud rechazada.');return true;
   }catch(err){console.error(err);notify('No se pudo rechazar la solicitud.');return false}
@@ -2437,8 +2613,8 @@ async function handleDriverTripDecision(id,decision){
   if(!committed){notify('El coche ya no figura Libre o tiene otro viaje activo. No se aceptó la solicitud.');return true}
   const acceptedAt=trip.acceptedAt||Date.now();
   await update(ref(db,'trips/'+id),{status:'accepted',acceptedAt,updatedAt:Date.now()});
-  await update(ref(db,`tripInbox/${carId}/${id}`),{status:'accepted'});
-  driverHomeMapUserMoved=false;driverHomeLastHeading=null;if(latestDriverLocation)latestDriverLocation={...latestDriverLocation,heading:null};byId('driverHomeRecenterButton')?.classList.add('hidden');driverHomePendingRouteVersion++;driverHomePendingRoute=null;driverHomePendingRouteTripId=null;driverHomePendingRouteLoading=false;driverHomeMap?.removeRoute('driver-home-pending-route');
+  await updateDriverTripInboxStatus(carId,id,'accepted');
+  driverHomeMapUserMoved=false;driverHomeLastHeading=null;if(latestDriverLocation)latestDriverLocation={...latestDriverLocation,heading:null};byId('driverHomeRecenterButton')?.classList.add('hidden');driverHomePendingRouteVersion++;driverHomePendingRoute=null;driverHomePendingRouteHasDriverLeg=false;clearDriverHomePendingRouteGpsExpiry();driverHomePendingRouteTripId=null;driverHomePendingRouteLoading=false;driverHomeMap?.removeRoute('driver-home-pending-route');
   renderDriverActiveTrip({...trip,status:'accepted',acceptedAt},id);
   showView('inicio');
   await remove(ref(db,'driverLocations/'+carId));
@@ -2476,7 +2652,7 @@ async function finishActiveDriverTrip(){
   if(!carTx.committed)throw new Error('El coche ya no tiene asociado este viaje.');
   await remove(ref(db,'trips/'+id+'/driverLocation'));
   activeTripId=null;activeTripData=null;driverHomeMapUserMoved=false;driverHomeLastHeading=null;if(latestDriverLocation)latestDriverLocation={...latestDriverLocation,heading:null};byId('driverHomeRecenterButton')?.classList.add('hidden');
-  driverHomePendingRouteVersion++;driverHomePendingRoute=null;driverHomePendingRouteTripId=null;driverHomePendingRouteLoading=false;driverHomeMap?.removeRoute('driver-home-pending-route');
+  driverHomePendingRouteVersion++;driverHomePendingRoute=null;driverHomePendingRouteHasDriverLeg=false;clearDriverHomePendingRouteGpsExpiry();driverHomePendingRouteTripId=null;driverHomePendingRouteLoading=false;driverHomeMap?.removeRoute('driver-home-pending-route');
   driverHomeNavigationRequestVersion++;driverHomeNavigationLoading=false;
   driverHomeNavigation={tripId:null,stage:null,route:null,lastAttemptAt:0,lastRerouteAt:0,rerouteCount:0,failedAttempts:0};
   driverHomeMap?.removeRoute('driver-home-navigation-route');
@@ -2544,7 +2720,7 @@ bindRoleDom('adminDriverTripInbox','click',async event=>{
 bindRoleDom('setBusy','click',()=>setStatus(activeDriver,'ocupado',Number(byId('busyDuration').value)));
 bindRoleDom('setOut','click',()=>{const v=byId('outDuration').value;setStatus(activeDriver,'fuera',v==='indefinite'?null:Number(v),v==='indefinite')});
 bindRoleDom('setFree','click',()=>setStatus(activeDriver,'libre'));
-let chatApiClient=null,chatPollTimer=null,chatEventController=null,chatEventReconnectTimer=null,chatEventRetryMs=1000,chatEventUnavailable=false,chatResolvedTitles=new Map(),chatConversations=[],activeChatConversation=null,chatMessagesCursor=null,chatMessages=[],chatDirectoryRecipients=[],chatHistorySyncing=new Set(),chatHistoryPrefetching=false,chatSessionUid=null,chatMessagesHasMore=false,chatMessagesLoadingOlder=false,chatMessagesConversationId=null,chatMessagesUid=null,chatMessagesCacheComplete=false,chatBusy=false,chatRefreshing=false,chatRefreshPending=false,chatOperators=[],chatSelectedOperatorUid='',chatPeerAvatarLoadVersion=0,operatorPresenceTimer=null,operatorPresenceBusy=false,operatorPresenceUnavailable=false,chatOperatorPollTimer=null,chatOperatorServiceUnavailable=false,chatAttachmentUrls=new Map(),chatMediaRecorder=null,chatMediaStream=null,chatAudioChunks=[],chatRecordedAudio=null,chatRecordingObjectUrl=null,chatRecordingTimer=null,chatRecordingStartedAt=0,chatDiscardRecording=false,chatRecordingFinalized=false,chatRecordingHoldActive=false,chatRecordingAutoSend=false,chatRecordingGestureMode="idle",chatRecordingRequestPending=false,chatRecordingPointerStart=null,chatRecordingPointerId=null,activeTripRestoreVersion=0;
+let chatApiClient=null,chatViewGeneration=0,chatPollTimer=null,chatEventController=null,chatEventReconnectTimer=null,chatEventRetryMs=1000,chatEventUnavailable=false,chatResolvedTitles=new Map(),chatConversations=[],activeChatConversation=null,chatMessagesCursor=null,chatMessages=[],chatDirectoryRecipients=[],chatHistorySyncing=new Set(),chatHistoryPrefetching=false,chatSessionUid=null,chatMessagesHasMore=false,chatMessagesLoadingOlder=false,chatMessagesConversationId=null,chatMessagesUid=null,chatMessagesCacheComplete=false,chatBusy=false,chatRefreshing=false,chatRefreshPending=false,chatOperators=[],chatSelectedOperatorUid='',chatPeerAvatarLoadVersion=0,operatorPresenceUnavailable=false,chatOperatorPollTimer=null,chatOperatorServiceUnavailable=false,chatAttachmentUrls=new Map(),chatMediaRecorder=null,chatMediaStream=null,chatAudioChunks=[],chatRecordedAudio=null,chatRecordingObjectUrl=null,chatRecordingTimer=null,chatRecordingStartedAt=0,chatDiscardRecording=false,chatRecordingFinalized=false,chatRecordingHoldActive=false,chatRecordingAutoSend=false,chatRecordingGestureMode="idle",chatRecordingRequestPending=false,chatRecordingPointerStart=null,chatRecordingPointerId=null,activeTripRestoreVersion=0;
 function ensureChatSessionForCurrentUser(){
  const uid=currentUser?.uid;if(!uid)return false;
  if(chatSessionUid&&chatSessionUid!==uid){
@@ -2561,45 +2737,20 @@ function getChatApiClient(){
  if(!chatApiClient)chatApiClient=new ChatApiClient({baseUrl:CHAT_API_BASE_URL,getIdToken:()=>currentUser.getIdToken()});
  return chatApiClient;
 }
-async function sendOperatorPresence(){
- if(!isOperatorWorkspaceActive()||operatorPresenceBusy)return;
- operatorPresenceBusy=true;
- try{
-  await ensureChatModules();
-  if(!isOperatorWorkspaceActive())return;
-  const api=getChatApiClient();if(!api)return;
-  await api.setOperatorPresence('operator');
- }catch(error){
-  if(error?.status===404||error?.status===501){
-   operatorPresenceUnavailable=true;
-   if(operatorPresenceTimer!==null){clearInterval(operatorPresenceTimer);operatorPresenceTimer=null}
-  }else console.warn('No se pudo renovar la presencia del operador:',error)
+const operatorPresenceController=createOperatorPresenceController({
+ isActive:isOperatorWorkspaceActive,
+ getUid:()=>currentUser?.uid,
+ ensureReady:ensureChatModules,
+ getClient:getChatApiClient,
+ onUnavailable:()=>{operatorPresenceUnavailable=true},
+ onError:(error,phase)=>{
+  const message=phase==='start'?'No se pudo cargar el servicio de presencia del operador:':phase==='stop'?'No se pudo cerrar la presencia del operador:':'No se pudo renovar la presencia del operador:';
+  console.warn(message,error);
  }
- finally{operatorPresenceBusy=false}
-}
-function startOperatorPresence(){
- if(operatorPresenceTimer!==null)clearInterval(operatorPresenceTimer);
- operatorPresenceTimer=null;
- operatorPresenceUnavailable=false;
- if(!isOperatorWorkspaceActive())return;
- const uid=currentUser?.uid;
- void ensureChatModules().then(()=>{
-  if(!isOperatorWorkspaceActive()||currentUser?.uid!==uid)return;
-  void sendOperatorPresence();
-  operatorPresenceTimer=setInterval(()=>void sendOperatorPresence(),10_000);
- }).catch(error=>console.warn('No se pudo cargar el servicio de presencia del operador:',error));
-}
-async function stopOperatorPresence(){
- if(operatorPresenceTimer!==null)clearInterval(operatorPresenceTimer);
- operatorPresenceTimer=null;
- if(isOperatorWorkspaceActive()){
-  try{
-   await ensureChatModules();
-   const api=getChatApiClient();
-   if(api)await api.clearOperatorPresence('operator');
-  }catch(error){console.warn('No se pudo cerrar la presencia del operador:',error)}
- }
-}
+});
+function sendOperatorPresence(){return operatorPresenceController.send()}
+function startOperatorPresence(){operatorPresenceUnavailable=false;return operatorPresenceController.start()}
+function stopOperatorPresence(){return operatorPresenceController.stop()}
 function setChatStatus(message){byId('chatStatus').textContent=message}
 function stopChatEvents(){if(chatEventReconnectTimer!==null){clearTimeout(chatEventReconnectTimer);chatEventReconnectTimer=null}if(chatEventController){chatEventController.abort();chatEventController=null}}
 function stopChatPolling(){if(chatPollTimer!==null){clearInterval(chatPollTimer);chatPollTimer=null}if(chatOperatorPollTimer!==null){clearInterval(chatOperatorPollTimer);chatOperatorPollTimer=null}cancelChatRecording();stopChatEvents()}
@@ -3449,13 +3600,15 @@ async function refreshChatConversations(silent=false){
  }catch(error){if(!silent)setChatStatus(error.message||'No se pudieron actualizar las conversaciones.');return false}
  finally{chatRefreshing=false;if(chatRefreshPending){chatRefreshPending=false;void refreshChatConversations(true)}}
 }
-async function loadChatView(){
+async function loadChatView(generation){
  if(!currentUser||!currentRole)return;
+ const uid=currentUser.uid,workspaceRole=currentWorkspaceRole();
+ const isCurrent=()=>generation===chatViewGeneration&&!byId('chat').classList.contains('hidden')&&currentUser?.uid===uid&&currentWorkspaceRole()===workspaceRole;
+ if(!isCurrent())return;
  await ensureChatModules();
- if(!ensureChatSessionForCurrentUser())return;
- const uid=currentUser.uid;
+ if(!isCurrent()||!ensureChatSessionForCurrentUser())return;
  const cachedList=await chatHistoryCache.getConversations(uid);
- if(currentUser?.uid!==uid)return;
+ if(!isCurrent())return;
  if(cachedList?.conversations?.length){
   chatConversations=cachedList.conversations;
   renderChatConversationList();renderChatOperatorMenu();updatePassengerOperatorSelector(activeChatConversation);
@@ -3463,9 +3616,11 @@ async function loadChatView(){
    const cachedActive=chatConversations[0];
    activeChatConversation=cachedActive;
    await selectChatConversation(cachedActive);
+   if(!isCurrent())return;
   }
  }
  await configureChatRecipients();
+ if(!isCurrent())return;
  const api=getChatApiClient();
  if(!api){
   setChatStatus('Modo demostración: los mensajes no se envían a otras personas.');
@@ -3475,7 +3630,11 @@ async function loadChatView(){
  }
  byId('chatStartButton').disabled=false;byId('chatRefreshButton').disabled=false;
  byId('chatFooterNote').textContent='Los mensajes de texto, fotografías y audios se envían mediante el servicio de chat.';
- await refreshChatConversations();await ensurePassengerDefaultChat();startChatPolling();void prefetchChatConversationHistories();
+ await refreshChatConversations();
+ if(!isCurrent())return;
+ await ensurePassengerDefaultChat();
+ if(!isCurrent())return;
+ startChatPolling();void prefetchChatConversationHistories();
 }
 async function openChatConversation(payload){
  try{await ensureChatModules()}catch(error){setChatStatus('No se pudo cargar el módulo de chat. Revisá tu conexión e intentá nuevamente.');console.error(error);return}
@@ -3779,7 +3938,7 @@ onAuthStateChanged(auth,async user=>{
  perf.mark("auth.chat-cleanup.done");
  stopChatPolling();chatApiClient=null;activeChatConversation=null;chatConversations=[];chatResolvedTitles.clear();chatAttachmentUrls.clear();chatEventUnavailable=false;operatorPresenceUnavailable=false;chatOperatorServiceUnavailable=false;chatMessagesCursor=null;chatMessages=[];chatMessagesHasMore=false;chatMessagesLoadingOlder=false;chatMessagesConversationId=null;chatRefreshing=false;chatOperators=[];chatSelectedOperatorUid='';
  byId('messages').replaceChildren();byId('chatConversationList').replaceChildren();updateChatHistoryControls();
- if(shouldCleanPreviousSession&&driverConnectionUnsub){driverConnectionUnsub();driverConnectionUnsub=null}
+ if(driverConnectionUnsub){driverConnectionUnsub();driverConnectionUnsub=null}
  if(shouldCleanPreviousSession){try{await clearDriverPresence()}catch(error){console.warn('No se pudo limpiar la presencia anterior; se continúa con la autenticación:',error)}}
  if(authGeneration!==authStateGeneration)return;perf.mark('auth.presence-cleanup.done');if(driverPresenceUnsub){driverPresenceUnsub();driverPresenceUnsub=null}
  currentUser=user;currentRole=null;activeWorkspaceRole=null;allRolesMode=false;firebaseConnectedState=null;adminWorkspaceController=null;activeTripRestoreVersion++;if(!user||shouldCleanPreviousSession){activeTripId=null;activeTripData=null;passengerActiveTripId=null;passengerActiveTripData=null;byId('driverActiveTrip')?.classList.add('hidden')}
@@ -3882,33 +4041,81 @@ onAuthStateChanged(auth,async user=>{
     loadAdminOverviewData:async()=>{
      if(!isAdminWorkspaceActive())throw new Error('El resumen administrativo no está disponible en este espacio de trabajo.');
      refreshExpired();
-     // Las reglas actuales no permiten enumerar /trips; sí permiten al admin leer
-     // su bandeja tripInbox/144 y cada viaje individual referenciado allí.
+     // Las reglas actuales autorizan al admin a leer tripInbox/144 y los viajes individuales
+     // enlazados desde esa bandeja; no autorizan enumerar /trips ni consultar las otras bandejas.
      let trips={},tripsAvailable=false,pendingRequests=[],pendingRequestsAvailable=true;
+     let todayRequestsCount=0,activeTripsCount=null,activeTripsAvailable=true;
+     let todayTripEventsComplete=true,activityAvailable=true,tripReadFailures=0,missingTripRecords=0;
+     let tripDataScope='';
      try{
       const inboxSnapshot=await get(ref(db,'tripInbox/144'));
       const inbox=inboxSnapshot.val()||{};
-      const pendingIds=[...new Set(Object.values(inbox)
-       .filter(item=>item&&item.status==='requested'&&typeof item.tripId==='string'&&item.tripId.trim())
-       .map(item=>item.tripId.trim()))];
-      const pendingRows=await Promise.all(pendingIds.map(async tripId=>{
-       const tripSnapshot=await get(ref(db,'trips/'+tripId));
-       const trip=tripSnapshot.val();
-       return trip&&trip.status==='requested'?{...trip,tripId}:null;
+      const toMillis=value=>{
+       if(typeof value==='number'&&Number.isFinite(value))return value;
+       if(typeof value==='string'&&value.trim()){
+        const numeric=Number(value);if(Number.isFinite(numeric))return numeric;
+        const parsed=Date.parse(value);if(Number.isFinite(parsed))return parsed;
+       }
+       return null;
+      };
+      const entries=Object.entries(inbox).map(([key,item])=>({
+       tripId:String(item?.tripId||key),createdAt:toMillis(item?.createdAt),status:String(item?.status||'')
+      })).filter(item=>item.tripId&&item.tripId!=='undefined');
+      entries.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+      const now=new Date(),dayStart=new Date(now);dayStart.setHours(0,0,0,0);
+      const dayEnd=new Date(dayStart);dayEnd.setDate(dayEnd.getDate()+1);
+      const todayEntries=entries.filter(item=>item.createdAt!==null&&item.createdAt>=dayStart.getTime()&&item.createdAt<dayEnd.getTime());
+      todayRequestsCount=todayEntries.length;
+      pendingRequests=entries.filter(item=>item.status==='requested').map(item=>({tripId:item.tripId}));
+      const todayLimit=120;
+      const selected=new Map();
+      todayEntries.slice(0,todayLimit).forEach(item=>selected.set(item.tripId,item));
+      entries.slice(0,6).forEach(item=>selected.set(item.tripId,item));
+      const activeTripId=String(cars['144']?.activeTripId||'');
+      if(activeTripId&&!selected.has(activeTripId))selected.set(activeTripId,{tripId:activeTripId,createdAt:null,status:'active'});
+      const selectedEntries=[...selected.values()];
+      const todayIds=new Set(todayEntries.slice(0,todayLimit).map(item=>item.tripId));
+      let todayReadFailures=0,todayMissingRecords=0;
+      const reads=await Promise.allSettled(selectedEntries.map(async item=>{
+       const tripSnapshot=await get(ref(db,'trips/'+item.tripId));
+       return {tripId:item.tripId,trip:tripSnapshot.val()};
       }));
-      pendingRequests=pendingRows.filter(Boolean);
+      for(let index=0;index<reads.length;index++){
+       const result=reads[index],entry=selectedEntries[index],isToday=todayIds.has(entry.tripId);
+       if(result.status==='rejected'){tripReadFailures++;if(isToday)todayReadFailures++;continue;}
+       if(!result.value.trip){missingTripRecords++;if(isToday)todayMissingRecords++;continue;}
+       trips[result.value.tripId]={...result.value.trip,tripId:result.value.tripId};
+      }
+      if(authGeneration!==authStateGeneration||!isAdminWorkspaceActive())return {stale:true};
+      tripsAvailable=true;
+      todayTripEventsComplete=todayEntries.length<=todayLimit&&todayReadFailures===0&&todayMissingRecords===0;
+      const recentIds=new Set(entries.slice(0,6).map(item=>item.tripId));
+      activityAvailable=recentIds.size===0||[...recentIds].some(id=>Boolean(trips[id]));
+      if(activeTripId){
+       const activeTrip=trips[activeTripId];
+       activeTripsAvailable=Boolean(activeTrip);
+       activeTripsCount=activeTrip?(['accepted','in_progress'].includes(String(activeTrip.status||''))?1:0):null;
+      }else{
+       activeTripsCount=0;
+      }
+      tripDataScope='Fuente: bandeja administrativa del coche 144. '+entries.length+' registros indexados; '+todayRequestsCount+' solicitudes creadas hoy; '+selectedEntries.length+' viajes consultados. No representa la actividad total de los cuatro coches.';
+      if(todayEntries.length>todayLimit)tripDataScope+=' Hay más de '+todayLimit+' solicitudes hoy: los estados de finalización/rechazo se muestran como parciales.';
+      if(tripReadFailures||missingTripRecords)tripDataScope+=' Lecturas incompletas: '+tripReadFailures+' errores y '+missingTripRecords+' registros sin viaje asociado.';
      }catch(error){
       pendingRequestsAvailable=false;
-      diagnostics.mark('admin.overview.pending-inbox.read.error',{code:error?.code||'',name:error?.name||'Error'});
-      console.warn('No se pudieron consultar las solicitudes pendientes del coche 144:',error);
+      tripsAvailable=false;
+      activityAvailable=false;
+      todayTripEventsComplete=false;
+      activeTripsAvailable=false;
+      diagnostics.mark('admin.overview.inbox.read.error',{code:error?.code||'',name:error?.name||'Error'});
+      console.warn('No se pudo consultar la bandeja administrativa del coche 144:',error);
      }
      if(authGeneration!==authStateGeneration||!isAdminWorkspaceActive())return {stale:true};
      return {
-      cars:initial.map(item=>{const car=cars[item.id]||{};return {id:item.id,status:car.status||'desconectado',until:car.until||null,online:car.online===true}}),
-      trips,
-      tripsAvailable,
-      pendingRequests,
-      pendingRequestsAvailable,
+      cars:initial.map(item=>{const car=cars[item.id]||{};return {id:item.id,status:car.status||'desconectado',until:car.until||null,online:car.online===true,activeTripId:car.activeTripId||null}}),
+      trips,tripsAvailable,pendingRequests,pendingRequestsAvailable,
+      pendingRequestsCount:pendingRequests.length,todayRequestsCount,activeTripsCount,activeTripsAvailable,
+      todayTripEventsComplete,activityAvailable,tripDataScope,tripReadFailures,missingTripRecords,
       loadedAt:Date.now()
      };
     },

@@ -1,3 +1,9 @@
+function sectionCleanup(mountedSection) {
+  if (typeof mountedSection === "function") return mountedSection;
+  if (typeof mountedSection?.unmount === "function") return () => mountedSection.unmount();
+  return null;
+}
+
 const SECTION_FILES = Object.freeze({
   overview: "./views/admin/overview.html",
   fleet: "./views/admin/fleet.html",
@@ -270,11 +276,39 @@ export async function mount(root, context = {}) {
       template.innerHTML = markup;
       content.replaceChildren(template.content.cloneNode(true));
       context.flushRoleDomBindings?.();
+      const sectionContext = { ...context, root: content, section, openSection };
       activeModule = module;
-      activeModuleContext = { ...context, root: content, section, openSection };
-      const mountedSection = await module.mount?.(activeModuleContext);
-      activeCleanup = typeof mountedSection === "function" ? mountedSection : (typeof mountedSection?.unmount === "function" ? () => mountedSection.unmount() : null);
-      if (disposed || request !== generation || (context.isCurrent && !context.isCurrent())) return false;
+      activeModuleContext = sectionContext;
+      const mountedSection = module.mount?.(sectionContext);
+      const isStale = () => disposed || request !== generation || (context.isCurrent && !context.isCurrent());
+      if (mountedSection && typeof mountedSection.then === "function") {
+        const resolvedSection = await mountedSection;
+        const cleanup = sectionCleanup(resolvedSection);
+        if (isStale()) {
+          try { await cleanup?.(); }
+          catch (error) { console.warn("No se pudo liberar una sección administrativa obsoleta:", error); }
+          if (activeModule === module && activeModuleContext === sectionContext) {
+            activeModule = null;
+            activeModuleContext = null;
+            activeCleanup = null;
+          }
+          return false;
+        }
+        activeCleanup = cleanup;
+      } else {
+        activeCleanup = sectionCleanup(mountedSection);
+        if (isStale()) {
+          const cleanup = activeCleanup;
+          activeCleanup = null;
+          try { await cleanup?.(); }
+          catch (error) { console.warn("No se pudo liberar una sección administrativa obsoleta:", error); }
+          if (activeModule === module && activeModuleContext === sectionContext) {
+            activeModule = null;
+            activeModuleContext = null;
+          }
+          return false;
+        }
+      }
       if (status) status.textContent = "Módulo activo · " + LABELS[section];
       return true;
     } catch (error) {

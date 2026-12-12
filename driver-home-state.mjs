@@ -66,6 +66,20 @@ export function formatDriverCardDistance(meters) {
   return (value/1000).toFixed(1)+" km";
 }
 
+export function getDriverHomeRequestRoutePoints(trip, location = null) {
+  const stops = Array.isArray(trip?.stops) ? trip.stops : [];
+  return [...(location ? [location] : []), trip?.origin, ...stops, trip?.destination]
+    .map(point => ({ lat:Number(point?.lat), lon:Number(point?.lon) }));
+}
+export function getDriverHomeRequestRoutePlan(trip, location = null) {
+  const points = getDriverHomeRequestRoutePoints(trip, location);
+  return Object.freeze({
+    points,
+    hasDriverLeg:!!location,
+    legOffset:location ? 0 : 1,
+    expectedLegs:Math.max(0, points.length - 1)
+  });
+}
 export function getDriverRequestRouteDistances(route) {
   const legs = Array.isArray(route?.legs) ? route.legs : [];
   const legDistances = legs.map(leg => {
@@ -96,7 +110,7 @@ function driverLocationDistanceMeters(a, b) {
 export function validateDriverLocationFix(position, {
   previous = null,
   now = Date.now(),
-  maxAccuracyMeters = 100,
+  maxAccuracyMeters = 25,
   maxAgeMs = 30_000,
   maxSpeedMetersPerSecond = 70
 } = {}) {
@@ -106,12 +120,13 @@ export function validateDriverLocationFix(position, {
   const accuracy = Number(coords.accuracy);
   const timestampValue = Number(position?.timestamp ?? coords.timestamp);
   const updatedAt = Number.isFinite(timestampValue) && timestampValue > 0 ? timestampValue : Number(now);
-  const ageMs = Number(now) - updatedAt;
+  const rawAgeMs = Number(now) - updatedAt;
+  const ageMs = Number.isFinite(rawAgeMs) ? Math.max(0, rawAgeMs) : rawAgeMs;
 
   if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) {
     return { accepted: false, reason: "invalid_coordinates", accuracyMeters: Number.isFinite(accuracy) ? accuracy : null, ageMs };
   }
-  if (!Number.isFinite(ageMs) || ageMs < -5_000 || ageMs > maxAgeMs) {
+  if (!Number.isFinite(rawAgeMs) || rawAgeMs < -5_000 || ageMs > maxAgeMs) {
     return { accepted: false, reason: "stale_fix", accuracyMeters: Number.isFinite(accuracy) ? accuracy : null, ageMs };
   }
   if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > maxAccuracyMeters) {

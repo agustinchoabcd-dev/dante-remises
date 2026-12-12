@@ -11,7 +11,7 @@ function formatDate(value) {
   return "Alta: " + new Date(time).toLocaleDateString("es-AR");
 }
 
-export async function mount({ root, loadAdminProfiles }) {
+export function mount({ root, loadAdminProfiles }) {
   const list=root.querySelector("#passengerList"), search=root.querySelector("#adminPassengerSearch");
   const count=root.querySelector("#adminPassengerCount"), updated=root.querySelector("#adminPassengerUpdatedAt");
   const refreshButton=root.querySelector("#adminPassengerRefreshButton");
@@ -65,7 +65,7 @@ export async function mount({ root, loadAdminProfiles }) {
   const onSearch=()=>render(),onRefresh=()=>void refresh();
   search?.addEventListener("input",onSearch);
   refreshButton?.addEventListener("click",onRefresh);
-  await refresh();
+  void refresh();
   return ()=>{
     disposed=true;requestVersion++;
     search?.removeEventListener("input",onSearch);

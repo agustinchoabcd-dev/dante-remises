@@ -67,3 +67,16 @@ test("activity returns at most four most recently updated trips", () => {
 test("invalid timestamps are rendered safely", () => {
   assert.equal(formatAdminOverviewTime(null), "Fecha no disponible");
 });
+
+
+test("overview accepts inbox-wide request totals and the current active-trip count explicitly", () => {
+  const model = buildAdminOverviewModel({
+    now: today,
+    trips: { recent: { status: "completed", createdAt: at(10), completedAt: at(11) } },
+    todayRequestsCount: 7,
+    activeTripsCount: 1
+  });
+  assert.equal(model.stats.todayTrips, 7);
+  assert.equal(model.stats.activeTrips, 1);
+  assert.equal(model.stats.completedToday, 1);
+});

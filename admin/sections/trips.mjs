@@ -7,7 +7,7 @@ function element(document, tag, className, text) {
   return node;
 }
 
-export async function mount({ root, listenDriverInbox, stopDriverInbox, renderAdminDriverTripSummary, loadAdminOverviewData }) {
+export function mount({ root, listenDriverInbox, stopDriverInbox, renderAdminDriverTripSummary, loadAdminOverviewData }) {
   listenDriverInbox?.();
   renderAdminDriverTripSummary?.();
   const search = root.querySelector("#adminTripHistorySearch");
@@ -16,10 +16,12 @@ export async function mount({ root, listenDriverInbox, stopDriverInbox, renderAd
   const count = root.querySelector("#adminTripHistoryCount");
   const refreshButton = root.querySelector("#adminTripHistoryRefreshButton");
   const updated = root.querySelector("#adminTripHistoryUpdatedAt");
-  let trips = {}, available = false, disposed = false, requestVersion = 0;
+  const scopeLabel = root.querySelector("#adminTripHistoryScope");
+  let trips = {}, available = false, disposed = false, requestVersion = 0, dataScope = "Datos limitados a la bandeja administrativa del coche 144.";
 
   function renderHistory() {
     if (!list || disposed) return;
+    if (scopeLabel) scopeLabel.textContent = dataScope;
     list.replaceChildren();
     if (!available) {
       list.append(element(root.ownerDocument,"div","admin-history-empty","El historial completo no se puede enumerar con las reglas actuales de Firebase. La bandeja de solicitudes y el viaje activo del coche 144 siguen disponibles arriba."));
@@ -56,12 +58,13 @@ export async function mount({ root, listenDriverInbox, stopDriverInbox, renderAd
       const data = await loadAdminOverviewData();
       if (disposed || version !== requestVersion || data?.stale) return;
       available = data?.tripsAvailable !== false;
+      dataScope = data?.tripDataScope || "Datos limitados a la bandeja administrativa del coche 144.";
       trips = available ? (data?.trips || {}) : {};
       renderHistory();
       if (updated) updated.textContent = "Última actualización: " + formatAdminTripTime(data?.loadedAt);
     } catch (error) {
       if (!disposed && version === requestVersion) {
-        available = false; trips = {}; renderHistory();
+        available = false; trips = {}; dataScope = "No se pudo consultar la fuente de viajes."; renderHistory();
         if (updated) updated.textContent = "No se pudo actualizar el historial.";
         console.error("No se pudo cargar el historial administrativo:",error);
       }
@@ -74,7 +77,7 @@ export async function mount({ root, listenDriverInbox, stopDriverInbox, renderAd
   search?.addEventListener("input",onSearch);
   status?.addEventListener("change",onStatus);
   refreshButton?.addEventListener("click",onRefresh);
-  await refresh();
+  void refresh();
   return () => {
     disposed=true; requestVersion++;
     search?.removeEventListener("input",onSearch);

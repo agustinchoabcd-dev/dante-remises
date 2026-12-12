@@ -34,5 +34,26 @@ for (const declaration of declarations) {
   }
 }
 
+
+const mainActivityOpen = manifest.match(/<activity\b(?=[^>]*android:name="[^"]*MainActivity")[^>]*>/);
+if (!mainActivityOpen) {
+  throw new Error("No se encontró MainActivity para registrar el retorno OAuth de Dropbox.");
+}
+if (!manifest.includes('android:scheme="com.danteremises.test"')) {
+  const activityStart = manifest.indexOf(mainActivityOpen[0]);
+  const activityClose = manifest.indexOf("</activity>", activityStart);
+  if (activityClose < 0) throw new Error("No se encontró el cierre de MainActivity.");
+  const deepLink = [
+    "        <intent-filter>",
+    '            <action android:name="android.intent.action.VIEW" />',
+    '            <category android:name="android.intent.category.DEFAULT" />',
+    '            <category android:name="android.intent.category.BROWSABLE" />',
+    '            <data android:scheme="com.danteremises.test" android:host="oauth2redirect" />',
+    "        </intent-filter>",
+    ""
+  ].join("\n");
+  manifest = manifest.slice(0, activityClose) + deepLink + manifest.slice(activityClose);
+}
+
 await writeFile(manifestPath, manifest, "utf8");
 console.log("AndroidManifest.xml: permisos de ubicación y micrófono declarados; el micrófono se solicita al iniciar una grabación.");

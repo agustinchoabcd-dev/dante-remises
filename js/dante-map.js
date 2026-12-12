@@ -271,14 +271,15 @@
       this.routes.set(id, handle);
       return handle;
     }
-    addRoutePreview(id, legs) {
+    addRoutePreview(id, legs, options = {}) {
       this.removeRoute(id);
       const colors = ['#eab308', '#166534'];
+      const legOffset = Math.max(0,Number(options.legOffset)||0);
       const childIds = [];
       (legs || []).forEach((leg, index) => {
         if (!leg?.geometry || geoCoordinates(leg.geometry).length < 2) return;
         const childId = id + '-leg-' + index;
-        this.addRoute(childId, leg.geometry, {color:colors[index] || '#168447',weight:6,opacity:.92});
+        this.addRoute(childId, leg.geometry, {color:colors[index+legOffset] || '#168447',weight:6,opacity:.92});
         childIds.push(childId);
       });
       const handle = {remove:() => childIds.forEach(childId => this.removeRoute(childId))};
@@ -351,6 +352,19 @@
         // Resize manually after that transition instead of resizing Mapbox mid-animation.
         trackResize: false
       });
+      this._mapErrorHandler = event => {
+        const error = event?.error;
+        const detail = {
+          errorName: String(error?.name || "Error").slice(0,64),
+          errorMessage: String(error?.message || "").slice(0,240),
+          errorCode: String(error?.code || "").slice(0,80),
+          statusCode: Number(event?.statusCode || error?.status) || 0,
+          sourceId: String(event?.sourceId || "").slice(0,64),
+          eventType: String(event?.type || "").slice(0,40)
+        };
+        try { window.dispatchEvent(new CustomEvent("dante-map-error", {detail})); } catch {}
+      };
+      this.map.on("error", this._mapErrorHandler);
       this._resizeTimer = 0;
       this._resizeHandler = () => {
         if (this._resizeTimer) clearTimeout(this._resizeTimer);
@@ -548,7 +562,7 @@
         {base:'#16a34a',highlight:'#4ade80'}
       ];
       const routeLayers = validLegs.map((leg,index) => {
-        const colors = palette[index] || palette[1];
+        const colors = palette[index + Math.max(0,Number(options.legOffset)||0)] || palette[1];
         const sourceId = 'dante-route-' + String(id).replace(/[^a-z0-9_-]/gi, '-') + '-leg-' + index;
         const baseLayerId = sourceId + '-base';
         const glowLayerId = sourceId + '-glow';
@@ -667,7 +681,7 @@
           lastFrameAt = now;
           const duration = legDurations[currentLeg] || referenceDuration;
           const progress = Math.max(0,Math.min(1,(now-startedAt)/duration));
-          const colors = palette[currentLeg] || palette[1];
+          const colors = palette[currentLeg + Math.max(0,Number(options.legOffset)||0)] || palette[1];
           routeLayers[currentLeg]?.setGradient(
             buildMovingGradient(progress,colors.base,colors.highlight),
             movingGradientColorAt(progress,colors.base,colors.highlight)
@@ -757,13 +771,18 @@
 
   function create(container, center, zoom, locationIqKey) {
     let supported = false;
-    try { supported = !!(window.mapboxgl && MAPBOX_TOKEN && mapboxgl.supported()); }
+    try { supported = window.DANTE_FORCE_LEAFLET !== true && !!(window.mapboxgl && MAPBOX_TOKEN && mapboxgl.supported()); }
     catch (error) { console.warn('No se pudo comprobar WebGL2; se usará Leaflet:', error); }
     if (supported) {
-      try { return new MapboxAdapter(container, center, zoom); }
-      catch (error) { console.warn('Mapbox no pudo inicializarse; se usará el mapa alternativo:', error); }
+      try {
+        const adapter = new MapboxAdapter(container, center, zoom);
+        window.DANTE_MAP_ENGINE_LAST_USED = adapter.backend;
+        return adapter;
+      } catch (error) { console.warn('Mapbox no pudo inicializarse; se usará el mapa alternativo:', error); }
     }
-    return new LeafletAdapter(container, center, zoom, locationIqKey);
+    const adapter = new LeafletAdapter(container, center, zoom, locationIqKey);
+    window.DANTE_MAP_ENGINE_LAST_USED = adapter.backend;
+    return adapter;
   }
 
   async function getGeoapifyDrivingRoute(points, options = {}) {
@@ -900,7 +919,7 @@
     buildMovingGradient,
     buildProgressGradient,
     routeGeometryLengthMeters,
-    get backendPreference() { return MAPBOX_TOKEN && window.mapboxgl && mapboxgl.supported() ? 'mapbox' : 'leaflet'; },
+    get backendPreference() { return window.DANTE_FORCE_LEAFLET !== true && MAPBOX_TOKEN && window.mapboxgl && mapboxgl.supported() ? 'mapbox' : 'leaflet'; },
     get tokenConfigured() { return !!MAPBOX_TOKEN; },
     get routingProvider() { return GEOAPIFY_KEY ? 'geoapify' : (MAPBOX_TOKEN ? 'mapbox' : 'none'); }
   });

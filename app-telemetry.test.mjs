@@ -84,3 +84,88 @@ test("does not instrument its own diagnostics upload endpoint", async () => {
   assert.equal(events.length, 0);
   stop();
 });
+
+test("captures useful redacted console error context without leaking private values",()=>{
+ const runtime=fakeRuntime();const events=[];
+ const stop=installAppTelemetry({runtime,monitor:{mark:(type,details)=>events.push({type,details})}});
+ const error=new Error("Permission denied for https://firebase.example.test/private?auth=secret-token user@example.com 555-123-4567");
+ error.code="PERMISSION_DENIED";
+ error.stack="Error: Permission denied\\n    at updateStatus (/assets/driver.mjs:55:8)";
+ runtime.console.error(error);
+ const event=events[0];
+ assert.equal(event.type,"console.error");
+ assert.equal(event.details.errorType,"Error");
+ assert.equal(event.details.errorCode,"PERMISSION_DENIED");
+ assert.equal(event.details.source,"driver.mjs");
+ assert.equal(event.details.line,55);
+ assert.equal(event.details.column,8);
+ assert.match(event.details.errorMessage,/URL/);
+ assert.match(event.details.errorMessage,/EMAIL/);
+ assert.match(event.details.errorMessage,/NUMBER/);
+ assert.doesNotMatch(JSON.stringify(event),/secret-token|example\.com|555-123/);
+ stop();
+});
+
+test("captures safe Mapbox diagnostic text from console arguments",()=>{
+ const runtime=fakeRuntime();const events=[];
+ const stop=installAppTelemetry({runtime,monitor:{mark:(type,details)=>events.push({type,details})}});
+ runtime.console.error("Mapbox tile request failed",new Error("Request failed for https://api.mapbox.com/tiles?access_token=secret-token"));
+ const event=events[0];
+ assert.equal(event.type,"console.error");
+ assert.match(event.details.errorMessage,/Mapbox tile request failed/);
+ assert.match(event.details.errorMessage,/URL/);
+ assert.doesNotMatch(JSON.stringify(event),/secret-token/);
+ stop();
+});
+test("captures structured Mapbox runtime errors with redacted details",()=>{
+ const runtime=fakeRuntime();const events=[];
+ const stop=installAppTelemetry({runtime,monitor:{mark:(type,details)=>events.push({type,details})}});
+ runtime.listeners["dante-map-error"]?.({detail:{errorName:"Error",errorMessage:"Failed to load map style",statusCode:403,sourceId:"composite",eventType:"error"}});
+ assert.equal(events[0].type,"map.error");
+ assert.equal(events[0].details.component,"mapbox");
+ assert.equal(events[0].details.statusCode,403);
+ assert.equal(events[0].details.sourceId,"composite");
+ assert.match(events[0].details.errorMessage,/Failed to load map style/);
+ stop();
+});
+
+test("captures useful redacted context from string-only console errors",()=>{
+ const runtime=fakeRuntime();const events=[];
+ const stop=installAppTelemetry({runtime,monitor:{mark:(type,details)=>events.push({type,details})}});
+ runtime.console.error("GPS_PROVIDER_DISABLED: location failed for user@example.com https://example.test/private?token=secret");
+ const event=events[0];
+ assert.equal(event.type,"console.error");
+ assert.equal(event.details.errorType,"LoggedError");
+ assert.match(event.details.errorMessage,/GPS_PROVIDER_DISABLED/);
+ assert.match(event.details.errorMessage,/EMAIL/);
+ assert.match(event.details.errorMessage,/URL/);
+ assert.doesNotMatch(JSON.stringify(event),/user@example.com|secret|example\.test/);
+ stop();
+});
+
+test("captures redacted code and message from plain-object console errors",()=>{
+ const runtime=fakeRuntime();const events=[];
+ const stop=installAppTelemetry({runtime,monitor:{mark:(type,details)=>events.push({type,details})}});
+ runtime.console.error("No se pudo compartir la ubicación del chófer",{code:"GPS_PROVIDER_DISABLED",message:"GPS_PROVIDER_DISABLED for user@example.com https://example.test/private?token=secret",carId:"144"});
+ const event=events[0];
+ assert.equal(event.type,"console.error");
+ assert.equal(event.details.errorType,"LoggedError");
+ assert.equal(event.details.errorCode,"GPS_PROVIDER_DISABLED");
+ assert.match(event.details.errorMessage,/GPS_PROVIDER_DISABLED/);
+ assert.doesNotMatch(JSON.stringify(event),/user@example.com|secret|example\.test|144/);
+ stop();
+});
+
+test("preserves Spanish diagnostic text while redacting private data",()=>{
+ const runtime=fakeRuntime();const events=[];
+ const stop=installAppTelemetry({runtime,monitor:{mark:(type,details)=>events.push({type,details})}});
+ runtime.console.error("GPS_FIX_TIMEOUT: el proveedor GNSS no obtuvo una posición. Probá al aire libre con vista despejada del cielo. user@example.com https://example.test/private?token=secret");
+ const event=events[0];
+ assert.equal(event.type,"console.error");
+ assert.match(event.details.errorMessage,/posición/);
+ assert.match(event.details.errorMessage,/Probá/);
+ assert.match(event.details.errorMessage,/EMAIL/);
+ assert.match(event.details.errorMessage,/URL/);
+ assert.doesNotMatch(JSON.stringify(event),/user@example.com|secret|example\.test/);
+ stop();
+});

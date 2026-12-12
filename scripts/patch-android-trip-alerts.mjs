@@ -43,7 +43,8 @@ for (const permission of [
   "android.permission.VIBRATE",
   "android.permission.SYSTEM_ALERT_WINDOW",
   "android.permission.FOREGROUND_SERVICE",
-  "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"
+  "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+  "android.permission.FOREGROUND_SERVICE_LOCATION"
 ]) {
   if (!manifest.includes('android:name="' + permission + '"')) {
     manifest = manifest.replace(/<manifest\b[^>]*>/, match => match + '\n    <uses-permission android:name="' + permission + '" />');
@@ -63,6 +64,11 @@ const components = `
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-visible alert for incoming passenger ride requests; the driver can accept or reject." />
         </service>
 `;
+if (!manifest.includes('android:name=".DanteLocationForegroundService"')) {
+  const locationService = '        <service android:name=".DanteLocationForegroundService" android:enabled="true" android:exported="false" android:foregroundServiceType="location" />\n';
+  manifest = manifest.replace("</application>", locationService + "    </application>");
+}
+
 if (!manifest.includes('android:name=".DanteFirebaseMessagingService"')) {
   manifest = manifest.replace("</application>", components + "\n    </application>");
 }
@@ -110,6 +116,12 @@ if (!main.includes(pluginRegistration)) {
     if (!marker.test(main)) throw new Error("No se encontró super.onCreate en MainActivity.");
     main = main.replace(marker, (match, indent) => indent + pluginRegistration + "\n" + match);
   }
+}
+
+const preciseLocationRegistration = "registerPlugin(DantePreciseLocationPlugin.class);";
+if (!main.includes(preciseLocationRegistration)) {
+  if (main.includes(pluginRegistration)) main = main.replace(pluginRegistration, pluginRegistration + "\n        " + preciseLocationRegistration);
+  else throw new Error("No se pudo registrar el plugin GPS nativo.");
 }
 
 if (!main.includes("savePendingTripAction(getIntent())")) {

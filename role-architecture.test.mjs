@@ -24,6 +24,11 @@ const [html, copyScript, serviceWorker, roleViewAccess, roleTemplateLoader, pass
 ]);
 
 
+test("every imported runtime dependency is included in the Android/web asset copy", () => {
+  assert.match(html, /from\s*["']\.\/operator-presence-runtime\.mjs["']/);
+  assert.ok(copyScript.includes('"operator-presence-runtime.mjs"'));
+});
+
 test("Central operator and administrative workspace use separate templates", () => {
   assert.ok(html.includes('<section id="central" class="hidden"><div id="centralViewMount"></div><div id="adminViewMount"></div></section>'));
   assert.equal(html.includes('<h2>Central de Dante Remises</h2>'), false);
@@ -207,6 +212,27 @@ test("passenger map resources are disposed and stale async work is invalidated o
 
 test("passenger address inputs register handlers before their HTML is mounted", () => {
   assert.ok(html.includes("['origin','destination'].forEach(id=>bindRoleDom(id,'input'"));
+});
+
+test("operator presence runtime owns its async lifecycle outside the application shell", async () => {
+  const source = await readFile(new URL("./operator-presence-runtime.mjs", import.meta.url), "utf8");
+  assert.match(html, /createOperatorPresenceController/);
+  assert.match(html, /operatorPresenceController\.start\(\)/);
+  assert.match(html, /operatorPresenceController\.stop\(\)/);
+  assert.match(source, /generation/);
+  assert.match(source, /await pending/);
+});
+
+test("auth callback always detaches the previous Firebase connection listener before reattaching", () => {
+  const start = html.indexOf("onAuthStateChanged(auth,async user=>{");
+  const end = html.indexOf("\n});", start);
+  assert.ok(start >= 0 && end > start);
+  const callback = html.slice(start, end);
+  const cleanup = callback.indexOf("if(driverConnectionUnsub){driverConnectionUnsub();driverConnectionUnsub=null}");
+  const attach = callback.indexOf("driverConnectionUnsub=onValue(connectedRef");
+  assert.ok(cleanup >= 0, "The previous .info/connected listener must always be detached");
+  assert.ok(attach > cleanup, "The current auth generation attaches its listener only after cleanup");
+  assert.doesNotMatch(callback, /shouldCleanPreviousSession&&driverConnectionUnsub/);
 });
 
 test("auth transition lock is applied before asynchronous account cleanup", () => {
@@ -434,7 +460,7 @@ test("driver location fixes are validated and published without re-registering o
  assert.match(html,/validateDriverLocationFix\(pos/);
  assert.match(html,/driverLocationDisconnectPaths\.has\(locationPath\)/);
  assert.match(html,/driverLocationDisconnectPaths\.clear\(\)/);
- assert.match(html,/maximumAge:5000,timeout:20000,interval:2500,minimumUpdateInterval:1500/);
+ assert.match(html,/maximumAge:0,timeout:60000,interval:2000,minimumUpdateInterval:1000/);
 });
 
 test("location permission is requested only when a location feature is used",()=>{
@@ -487,4 +513,24 @@ test("deferred active-trip map focus handles promise failures",()=>{
 test("admin workspace hides the empty sticky global tabs container", () => {
   assert.match(html, /body\.admin-workspace-active>main>nav\.tabs\{display:none!important\}/);
   assert.match(html, /main>\.tabs\{position:sticky/);
+});
+
+
+test("admin workspace transitions detach the car-144 driver inbox outside the driver workspace", () => {
+  const operatorStart = adminModule.indexOf("async openOperatorWorkspace");
+  const operatorEnd = adminModule.indexOf("async openPassengerWorkspace", operatorStart);
+  const passengerStart = operatorEnd;
+  const passengerEnd = adminModule.indexOf("async openAllRolesWorkspace", passengerStart);
+  assert.ok(operatorStart >= 0 && operatorEnd > operatorStart && passengerEnd > passengerStart);
+
+  const operatorTransition = adminModule.slice(operatorStart, operatorEnd);
+  const passengerTransition = adminModule.slice(passengerStart, passengerEnd);
+  assert.ok(operatorTransition.indexOf("context.stopDriverInbox?.()") >= 0);
+  assert.ok(operatorTransition.indexOf("context.stopDriverInbox?.()") < operatorTransition.indexOf('await import("./operator.mjs")'));
+  assert.ok(passengerTransition.indexOf("suspendDriver();") >= 0);
+  assert.ok(passengerTransition.indexOf('context.unloadRoleMount?.("driver")') > passengerTransition.indexOf("suspendDriver();"));
+  assert.ok(passengerTransition.indexOf('context.unloadRoleMount?.("driver")') < passengerTransition.indexOf('await import("./passenger.mjs")'));
+  assert.ok(passengerTransition.indexOf("context.stopDriverInbox?.()") >= 0);
+  assert.ok(passengerTransition.indexOf("context.stopDriverInbox?.()") < passengerTransition.indexOf('await import("./passenger.mjs")'));
+  assert.match(html, /stopDriverInbox:\(\)=>\{if\(driverInboxUnsub\)\{driverInboxUnsub\(\);driverInboxUnsub=null;\}\}/);
 });

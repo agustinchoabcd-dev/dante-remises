@@ -123,3 +123,16 @@ test("chat composer switches between microphone and arrow send button based on t
   assert.ok(html.includes("byId('chatSendButton').classList.toggle('hidden',!hasText)"));
   assert.ok(html.includes("input.value='';updateChatComposerAction()"));
 });
+
+test("chat view does not restart background polling when its asynchronous load finishes after navigation", () => {
+  assert.ok(html.includes("chatApiClient=null,chatViewGeneration=0,chatPollTimer=null"));
+  assert.ok(html.includes("const chatViewToken=++chatViewGeneration;if(v==='chat')void loadChatView(chatViewToken)"));
+  const start = html.indexOf("async function loadChatView(generation)");
+  const end = html.indexOf("\nfunction ", start + 1);
+  const loader = html.slice(start, end);
+  assert.ok(loader.includes("generation===chatViewGeneration"));
+  assert.ok(loader.includes("!byId('chat').classList.contains('hidden')"));
+  assert.ok(loader.includes("currentUser?.uid===uid"));
+  assert.ok(loader.includes("currentWorkspaceRole()===workspaceRole"));
+  assert.match(loader, /await refreshChatConversations\(\);\s*if\(!isCurrent\(\)\)return;\s*await ensurePassengerDefaultChat\(\);\s*if\(!isCurrent\(\)\)return;\s*startChatPolling\(\)/);
+});

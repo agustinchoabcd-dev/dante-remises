@@ -1,5 +1,6 @@
 const MAX_EVENTS = 500;
 const MAX_BATCH_EVENTS = 120;
+const MAX_BATCH_BYTES = 32 * 1024;
 const ALLOWED_TYPES = new Set([
   "app.start", "app.visibility", "auth.state", "auth.role.error",
   "firebase.cars.listener.attached", "firebase.cars.callback.enter", "firebase.cars.first_snapshot", "firebase.availability.connect",
@@ -17,14 +18,23 @@ const ALLOWED_TYPES = new Set([
   "js.error", "js.unhandled_rejection",
   "ui.click", "ui.change", "ui.submit", "ui.view", "ui.render", "ui.action",
   "network.fetch.start", "network.fetch.end", "network.fetch.error", "network.online", "network.offline",
-  "performance.longtask", "console.log", "console.info", "console.debug", "console.error", "console.warn", "app.lifecycle", "firebase.operation"
+  "performance.longtask", "map.error", "console.log", "console.info", "console.debug", "console.error", "console.warn", "app.lifecycle", "firebase.operation",
+  "gps.watch.lifecycle", "gps.watch.error", "gps.fix.received",
+  "firebase.driverLocation.write.start", "firebase.driverLocation.write.success", "firebase.driverLocation.write.error",
+  "firebase.driverLocations.listener.attached", "firebase.driverLocations.snapshot", "firebase.driverLocations.error",
+  "map.driver.marker.add", "map.driver.marker.update", "map.driver.marker.remove", "map.driver.marker.skipped",
+  "firebase.tripInbox.update.start", "firebase.tripInbox.update.success", "firebase.tripInbox.update.error"
 ]);
 const ALLOWED_DETAILS = new Set([
   "phase", "code", "name", "children", "carId", "status", "online",
   "connected", "role", "elapsedMs", "count", "authenticated",
   "summary", "networkOnline", "ready", "durationMs", "line", "column", "source", "bytes", "kind", "profilePresent", "vehiclePresent",
-  "seq", "target", "tag", "view", "action", "service", "method", "statusCode", "ok", "errorType", "component", "event", "state", "result",
-  "status", "accepted", "registered", "provider", "originAvailable", "destinationAvailable"
+  "seq", "target", "tag", "view", "action", "service", "method", "statusCode", "ok", "errorType", "component", "sourceId", "eventType", "event", "state", "result",
+  "status", "accepted", "registered", "provider", "originAvailable", "destinationAvailable", "errorCode", "errorMessage",
+  "kind", "reason", "locationAvailable", "accuracyMeters", "ageMs", "activeWatchCount", "watchCallbackCount",
+  "watchStartCount", "watchStartErrorCount", "lastWatchCallbackAgeMs", "trackingServiceActive",
+  "trackingServiceStartCount", "trackingServiceCommandCount", "trackingServiceGnssStatusRegistered",
+  "trackingServiceLastError", "lastWatchProvider", "lastWatchError", "action"
 ]);
 
 function cleanDetails(value) {
@@ -35,8 +45,10 @@ function cleanDetails(value) {
     if (typeof raw === "boolean") clean[key] = raw;
     else if (typeof raw === "number" && Number.isFinite(raw)) clean[key] = Math.max(0, Math.min(raw, 10_000_000));
     else if (typeof raw === "string") {
-      const text = raw.slice(0, key === "summary" ? 120 : 64);
-      if (/^[A-Za-z0-9_.:,|+ -]*$/.test(text)) clean[key] = text;
+      const text = raw.slice(0, key === "summary" || key === "errorMessage" ? 120 : key === "errorCode" ? 80 : 64);
+      if (key === "errorMessage" && /^[\p{L}\p{N}_.:,|+ /()-]*$/u.test(text)) clean[key] = text;
+      else if (key === "errorCode" && /^[A-Za-z0-9_./-]*$/.test(text)) clean[key] = text;
+      else if (/^[\p{L}\p{N}_.:,|+ -]*$/u.test(text)) clean[key] = text;
     }
   }
   return clean;
@@ -82,6 +94,7 @@ export function createDiagnosticsMonitor({
   let lastUploadStatus = "idle";
   let lastUploadError = "";
   let lastUploadAt = 0;
+  let lastAttempt = null;
 
   const setTimer = runtime.setTimeout?.bind(runtime) || setTimeout;
   const clearTimer = runtime.clearTimeout?.bind(runtime) || clearTimeout;
@@ -121,41 +134,94 @@ export function createDiagnosticsMonitor({
     if (inFlight) return inFlight;
     inFlight = (async () => {
       let authenticated = false;
+      const attempt = {
+        startedAt: now(),
+        pageOrigin: String(runtime.location?.origin || "unknown").slice(0, 120),
+        endpointOrigin: "unknown",
+        endpointPath: "",
+        method: "POST",
+        stage: "token",
+        tokenAvailable: false,
+        httpStatus: null,
+        errorName: "",
+        errorMessage: "",
+        durationMs: null,
+        batchEventCount: 0,
+        requestBytes: 0
+      };
       try {
+        try {
+          const parsedEndpoint = new URL(endpoint);
+          attempt.endpointOrigin = parsedEndpoint.origin;
+          attempt.endpointPath = parsedEndpoint.pathname.slice(0, 120);
+        } catch {}
         const token = await getToken();
-        if (!token) { lastUploadStatus = "no_token"; lastUploadError = "No hay token de autenticación"; return false; }
+        if (!token) {
+          lastUploadStatus = "no_token";
+          lastUploadError = "No hay token de autenticación";
+          attempt.stage = "token";
+          attempt.errorName = "MissingToken";
+          attempt.errorMessage = "No se obtuvo un token de autenticación";
+          return false;
+        }
         authenticated = true;
-        const revisionAtSend = revision;
+        attempt.tokenAvailable = true;
+        attempt.stage = "fetch";
         const context = typeof getContext === "function" ? getContext() || {} : {};
-        const payload = {
+        const payloadBase = {
           sessionId,
           startedAt,
           client: { ...client, networkOnline: typeof runtime.navigator?.onLine === "boolean" ? runtime.navigator.onLine : client.networkOnline },
           context: {
             role: typeof context.role === "string" ? context.role : "unknown",
             carId: typeof context.carId === "string" ? context.carId : ""
-          },
-          events: events.filter(event => event.seq > uploadedRevision).slice(0, MAX_BATCH_EVENTS)
+          }
         };
-        if (!payload.events.length) return true;
+        const encoder = new TextEncoder();
+        const pendingEvents = events.filter(event => event.seq > uploadedRevision);
+        const batchEvents = [];
+        let requestBody = "";
+        for (const event of pendingEvents) {
+          const candidateEvents = [...batchEvents, event];
+          const candidateBody = JSON.stringify({ ...payloadBase, events: candidateEvents });
+          const candidateBytes = encoder.encode(candidateBody).byteLength;
+          if (batchEvents.length >= MAX_BATCH_EVENTS ||
+              (batchEvents.length > 0 && candidateBytes > MAX_BATCH_BYTES)) break;
+          batchEvents.push(event);
+          requestBody = candidateBody;
+          if (batchEvents.length >= MAX_BATCH_EVENTS) break;
+        }
+        if (!batchEvents.length) return true;
+        attempt.batchEventCount = batchEvents.length;
+        attempt.requestBytes = encoder.encode(requestBody).byteLength;
         const response = await fetchImpl(endpoint, {
           method: "POST",
           headers: {
             Authorization: `Bearer ${token}`,
             "Content-Type": "application/json"
           },
-          body: JSON.stringify(payload),
+          body: requestBody,
           cache: "no-store",
-          credentials: "omit",
-          keepalive: true
+          credentials: "omit"
         });
+        attempt.httpStatus = Number.isFinite(Number(response?.status)) ? Number(response.status) : null;
+        attempt.stage = "response";
         if (!response?.ok) {
+          let serverError = "";
+          try {
+            const errorResponse = typeof response.clone === "function" ? response.clone() : response;
+            const payload = await errorResponse.json();
+            const raw = String(payload?.error || payload?.message || "");
+            serverError = raw.replace(/[^A-Za-z0-9_.: -]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
+          } catch {}
           lastUploadStatus = "http_" + String(response?.status ?? "unknown");
-          lastUploadError = "HTTP " + String(response?.status ?? "desconocido");
+          attempt.errorName = "HttpError";
+          attempt.errorMessage = serverError;
+          lastUploadError = ("HTTP " + String(response?.status ?? "desconocido") + (serverError ? ": " + serverError : "")).slice(0, 140);
           retryDelayMs = Math.min(60_000, Math.max(1500, retryDelayMs * 2));
           return false;
         }
-        uploadedRevision = payload.events[payload.events.length - 1].seq;
+        uploadedRevision = batchEvents[batchEvents.length - 1].seq;
         lastUploadStatus = "ok";
         lastUploadError = "";
         lastUploadAt = Date.now();
@@ -163,10 +229,15 @@ export function createDiagnosticsMonitor({
         return true;
       } catch (error) {
         lastUploadStatus = "network_error";
-        lastUploadError = ((error?.name || "Error") + ": " + String(error?.message || "falló la conexión")).slice(0, 140);
+        attempt.errorName = String(error?.name || "Error").slice(0, 64);
+        attempt.errorMessage = String(error?.message || "falló la conexión").slice(0, 140);
+        lastUploadError = (attempt.errorName + ": " + attempt.errorMessage).slice(0, 140);
         retryDelayMs = Math.min(60_000, Math.max(1500, retryDelayMs * 2));
         return false;
       } finally {
+        attempt.durationMs = Math.max(0, now() - attempt.startedAt);
+        attempt.completedAt = now();
+        lastAttempt = { ...attempt };
         inFlight = null;
         if (authenticated && revision > uploadedRevision) schedule(retryDelayMs);
       }
@@ -211,13 +282,25 @@ export function createDiagnosticsMonitor({
     configure,
     mark,
     flush,
+    clearLocal() {
+      if (inFlight) return false;
+      const removed = events.length;
+      events.length = 0;
+      uploadedRevision = revision;
+      lastUploadStatus = "cleared_local";
+      lastUploadError = "";
+      lastAttempt = null;
+      return removed;
+    },
     sessionId,
     startedAt,
     snapshot: () => events.map(event => ({ ...event, details: { ...event.details } })),
-    get pendingCount() { return Math.max(0, revision - uploadedRevision); },
+    get pendingCount() { return events.reduce((count, event) => count + (event.seq > uploadedRevision ? 1 : 0), 0); },
+    get maxEvents() { return MAX_EVENTS; },
     get syncStatus() { return lastUploadStatus; },
     get syncError() { return lastUploadError; },
-    get lastUploadAt() { return lastUploadAt; }
+    get lastUploadAt() { return lastUploadAt; },
+    get lastAttempt() { return lastAttempt ? { ...lastAttempt } : null; }
   };
 }
 
