@@ -49,15 +49,29 @@ test("captures fetch service, method, status and duration without URL or body", 
   stop();
 });
 
-test("captures network failures by error type, not message", async () => {
+test("captures provider and redacted message for failed B2 media requests", async () => {
   const runtime = fakeRuntime();
-  runtime.fetch = async () => { throw new TypeError("private request URL and token"); };
+  runtime.fetch = async () => { throw new TypeError("Failed to fetch https://s3.us-east-005.backblazeb2.com/private/photo?X-Amz-Signature=secret-signature"); };
   const events = [];
   const stop = installAppTelemetry({ runtime, monitor: { mark: (type, details) => events.push({ type, details }) } });
-  await assert.rejects(runtime.fetch("https://example.com/private"), /private request/);
-  assert.equal(events.at(-1).type, "network.fetch.error");
-  assert.equal(events.at(-1).details.errorType, "TypeError");
-  assert.equal(JSON.stringify(events).includes("private request"), false);
+  await assert.rejects(runtime.fetch("https://s3.us-east-005.backblazeb2.com/private/photo?X-Amz-Signature=secret-signature"), /Failed to fetch/);
+  const event = events.at(-1);
+  assert.equal(event.type, "network.fetch.error");
+  assert.equal(event.details.service, "backblaze.b2");
+  assert.equal(event.details.errorType, "TypeError");
+  assert.match(event.details.errorMessage, /Failed to fetch URL/);
+  assert.doesNotMatch(JSON.stringify(events), /secret-signature|private\/photo/);
+  stop();
+});
+
+test("classifies Mapbox and Geoapify requests without recording their URLs", async () => {
+  const runtime = fakeRuntime();
+  const events = [];
+  const stop = installAppTelemetry({ runtime, monitor: { mark: (type, details) => events.push({ type, details }) } });
+  await runtime.fetch("https://api.mapbox.com/styles/v1/mapbox/streets-v12?access_token=secret");
+  await runtime.fetch("https://api.geoapify.com/v1/geocode/reverse?apiKey=secret");
+  assert.deepEqual(events.filter(event => event.type === "network.fetch.start").map(event => event.details.service), ["mapbox", "geoapify"]);
+  assert.doesNotMatch(JSON.stringify(events), /access_token|apiKey|secret/);
   stop();
 });
 
