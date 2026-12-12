@@ -77,11 +77,12 @@ export function installAppTelemetry({ runtime = globalThis, monitor } = {}) {
   const mapErrorSeen = new Map();
   listen(runtime, "dante-map-error", event => {
     const detail=event?.detail||{};
-    const error=new Error(String(detail.errorMessage||"Mapbox reportó un error sin mensaje."));
+    const rawMessage=String(detail.errorMessage||"").trim();
+    const error=new Error(rawMessage||"Mapbox emitted an error without a message");
     error.name=String(detail.errorName||"Error");
     if(detail.errorCode)error.code=String(detail.errorCode);
-    const metadata=safeErrorMetadata(error,[detail.errorMessage]);
-    const signature=JSON.stringify([metadata.errorType,metadata.errorCode,metadata.errorMessage,detail.statusCode,detail.sourceId]);
+    const metadata=safeErrorMetadata(error,[rawMessage]);
+    const signature=JSON.stringify([metadata.errorType,metadata.errorCode,metadata.errorMessage,detail.statusCode,detail.sourceId,detail.source,detail.line,detail.column]);
     const now=Date.now();
     const previous=mapErrorSeen.get(signature);
     if(previous&&now-previous<3000)return;
@@ -93,7 +94,10 @@ export function installAppTelemetry({ runtime = globalThis, monitor } = {}) {
       ...(metadata.errorMessage?{errorMessage:metadata.errorMessage}:{}),
       ...(Number(detail.statusCode)>0?{statusCode:Number(detail.statusCode)}:{}),
       ...(detail.sourceId?{sourceId:String(detail.sourceId).slice(0,64)}:{}),
-      ...(detail.eventType?{eventType:String(detail.eventType).slice(0,40)}:{})
+      ...(detail.eventType?{eventType:String(detail.eventType).slice(0,40)}:{}),
+      ...(detail.source?{source:String(detail.source).slice(0,64)}:{}),
+      ...(Number(detail.line)>0?{line:Number(detail.line)}:{}),
+      ...(Number(detail.column)>0?{column:Number(detail.column)}:{})
     });
   });
 
