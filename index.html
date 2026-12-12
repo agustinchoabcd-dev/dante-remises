@@ -2215,18 +2215,13 @@ async function startDriverGps(){
    perf.mark('gps.permission.unavailable');
    return;
   }
-  const watchOptions={enableHighAccuracy:true,maximumAge:0,timeout:60000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:false};
+  const watchOptions={enableHighAccuracy:true,maximumAge:0,timeout:60000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:true};
   let watchId=null;const gpsAcquisitionStartedAt=performance.now();let firstGpsFixRecorded=false;
   const onPosition=async pos=>{
    if(watchId===null||driverWatchId!==watchId||gpsGeneration!==driverGpsGeneration||currentUser?.uid!==gpsUid||currentRole?.role!==gpsRole||(['driver','admin'].includes(gpsRole)&&!driverWantsOnline&&!activeTripId))return;
    const now=Date.now();
    const positionAgeMs=Number.isFinite(Number(pos?.timestamp))?Math.max(0,now-Number(pos.timestamp)):0;
    perf.mark('gps.fix.received',{provider:String(pos?.provider||'unknown'),accuracyMeters:Number(pos?.coords?.accuracy)||0,ageMs:positionAgeMs});
-   if(isNativePlatform()&&pos?.provider!=="gps"){
-    perf.mark('gps.fix.rejected',{provider:String(pos?.provider||'unknown'),reasonCode:5});
-    if(byId('driverGpsStatus'))byId('driverGpsStatus').textContent='Ubicación descartada: no proviene del receptor GPS/GNSS del dispositivo.';
-    return;
-   }
    const validated=validateDriverLocationFix(pos,{previous:latestDriverLocation,now,maxAccuracyMeters:25,maxAgeMs:30_000,maxSpeedMetersPerSecond:70});
    if(!validated.accepted){
     perf.mark('gps.fix.rejected',{accuracyMeters:validated.accuracyMeters??0,ageMs:validated.ageMs??0,provider:pos?.provider||'browser',reasonCode:validated.reason==='poor_accuracy'?1:validated.reason==='stale_fix'?2:validated.reason==='implausible_jump'?3:4});
