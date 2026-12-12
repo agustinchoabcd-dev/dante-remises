@@ -294,10 +294,6 @@ export async function acquireBestGpsFix({
       });
       if(!position?.coords)continue;
       sampleCount++;
-      if(position.provider && position.provider !== "gps") {
-        lastError={code:"NON_GNSS_PROVIDER",name:"LocationProviderError",message:"El proveedor devolvió una ubicación que no procede del GPS GNSS."};
-        continue;
-      }
       const timestamp=Number(position.timestamp);
       const ageMs=Number(nowImpl())-timestamp;
       if(!Number.isFinite(timestamp)||!Number.isFinite(ageMs)||ageMs < -5_000||ageMs > maxAge){
@@ -350,7 +346,9 @@ export async function runLocalChecks(doc,content) {
       const satelliteCount=Number(locationDiagnostics.satellitesUsedInFix),satelliteView=Number(locationDiagnostics.satellitesInView);
       const satelliteDetail=Number.isFinite(satelliteView)&&satelliteView>=0?" · satélites GNSS usados/vistos: "+(Number.isFinite(satelliteCount)&&satelliteCount>=0?satelliteCount:"?")+"/"+satelliteView:" · satélites GNSS: aún sin telemetría";
       const lastFixAccuracy=Number(locationDiagnostics.lastFixAccuracyMeters);
-      const lastFixDetail=Number.isFinite(lastFixAccuracy)&&lastFixAccuracy>0?" · última fijación GPS: ±"+Math.round(lastFixAccuracy)+" m":" · sin fijación GPS almacenada";
+      const lastFixAge=Number(locationDiagnostics.lastFixAgeMs);
+      const lastFixProvider=String(locationDiagnostics.lastFixProvider||"desconocido");
+      const lastFixDetail=Number.isFinite(lastFixAccuracy)&&lastFixAccuracy>0?" · última posición almacenada ±"+Math.round(lastFixAccuracy)+" m ("+lastFixProvider+", "+(Number.isFinite(lastFixAge)?Math.round(lastFixAge/1000)+" s":"antigüedad desconocida")+")":" · sin posición almacenada";
       const providerDetail="GNSS: "+(locationDiagnostics.hasGpsHardware?"hardware presente":"hardware no detectado")+" · proveedor GPS: "+(locationDiagnostics.gpsProviderEnabled?"activado":"desactivado")+" · permiso preciso: "+(locationDiagnostics.finePermission?"concedido":"no concedido")+" · proveedor de red: "+(locationDiagnostics.networkProviderEnabled?"disponible":"no disponible")+(locationDiagnostics.trackingServiceActive?" · servicio en primer plano activo":"")+satelliteDetail+gnssDetail+lastFixDetail;
       checks.push({label:"Proveedor GPS GNSS del dispositivo",status:!gpsReady?"bad":gnssHasFix?"good":"warn",detail:providerDetail});
     } else {
@@ -364,32 +362,31 @@ export async function runLocalChecks(doc,content) {
     checks.push({label:"Permiso nativo de ubicación precisa",status:permitted?"good":"bad",detail:permitted?"Capacitor confirmó el permiso de ubicación precisa.":"Capacitor no confirmó el permiso de ubicación precisa."});
     if(!permitted) {
       performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{failed:1});
-      checks.push({label:"Prueba GPS real",status:"bad",detail:"No se obtuvo permiso de ubicación precisa. No se obtuvo ni guardó una posición."});
+      checks.push({label:"Prueba de ubicación precisa",status:"bad",detail:"No se obtuvo permiso de ubicación precisa. No se obtuvo ni guardó una posición."});
     }
     else if(locationDiagnostics?.native===true&&locationDiagnostics.gpsProviderEnabled!==true) {
       performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{failed:1,errorCode:"GPS_PROVIDER_DISABLED"});
-      checks.push({label:"Prueba GPS real",status:"bad",detail:"El proveedor GPS/GNSS del dispositivo está desactivado. Activá la ubicación GPS en Android; no se usará la ubicación aproximada de red."});
+      checks.push({label:"Prueba de ubicación precisa",status:"bad",detail:"El proveedor GPS/GNSS del dispositivo está desactivado. Activá la ubicación GPS en Android; no se usará la ubicación aproximada de red."});
     }
     else if(locationDiagnostics?.native===true&&locationDiagnostics.hasGpsHardware!==true) {
       performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{failed:1,errorCode:"GPS_HARDWARE_UNAVAILABLE"});
-      checks.push({label:"Prueba GPS real",status:"bad",detail:"El dispositivo no informa hardware GPS. No se usará una ubicación aproximada como sustituto."});
+      checks.push({label:"Prueba de ubicación precisa",status:"bad",detail:"El dispositivo no informa hardware GPS. No se usará una ubicación aproximada como sustituto."});
     }
     else {
       const acquisition=await acquireBestGpsFix({targetAccuracyMeters:25,attempts:1,attemptTimeoutMs:60_000,enableLocationFallback:true,maxFixAgeMs:5_000});
       const position=acquisition.position;
       const accuracy=Number(position?.coords?.accuracy);
-      if(locationDiagnostics?.native===true&&position?.provider!=="gps") throw Object.assign(new Error("El dispositivo no devolvió una posición del proveedor GPS GNSS."),{code:"NON_GNSS_PROVIDER"});
       const ageMs=Math.max(0,Date.now()-Number(position?.timestamp||Date.now()));
       const elapsedMs=Math.max(0,performance.now()-gpsStarted);
       if(!Number.isFinite(accuracy)||accuracy<=0) {
         performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{failed:1,ageMs});
-        checks.push({label:"Prueba GPS real",status:"warn",detail:"El proveedor no informó una precisión válida."});
+        checks.push({label:"Prueba de ubicación precisa",status:"warn",detail:"El proveedor no informó una precisión válida."});
       }
       else {
         performanceMonitor.record("gps.manual.diagnostic",gpsStarted,performance.now(),{accuracyMeters:accuracy,ageMs,provider:position.provider||"browser",failed:0,sampleCount:acquisition.sampleCount,attemptCount:acquisition.attemptCount,targetAccuracyReached:acquisition.targetAccuracyReached?1:0,lastErrorCode:Number(String(acquisition.lastError?.code||"").match(/(\d{4})$/)?.[1])||0});
         const quality=accuracy<=25?"Alta":"Inaceptable";
         const providerNote=acquisition.lastError?" · último error del proveedor "+(acquisition.lastError.code||acquisition.lastError.name||"")+(acquisition.lastError.message?": "+acquisition.lastError.message:""):"";
-        checks.push({label:"Prueba GPS real",status:accuracy<=25?"good":"bad",detail:"Mejor precisión obtenida ±"+Math.round(accuracy)+" m ("+quality+") · "+acquisition.sampleCount+" muestras ("+acquisition.freshSampleCount+" recientes, "+acquisition.staleSampleCount+" descartadas por antigüedad) en "+acquisition.attemptCount+" intentos · "+(acquisition.targetAccuracyReached?"objetivo ≤25 m alcanzado":"no se alcanzó el objetivo ≤25 m")+" · "+Math.round(elapsedMs)+" ms · antigüedad "+Math.round(ageMs)+" ms · proveedor "+(position.provider||"navegador")+providerNote+". Coordenadas no guardadas."});
+        checks.push({label:"Prueba de ubicación precisa",status:accuracy<=25?"good":"bad",detail:"Mejor precisión obtenida ±"+Math.round(accuracy)+" m ("+quality+") · "+acquisition.sampleCount+" muestras ("+acquisition.freshSampleCount+" recientes, "+acquisition.staleSampleCount+" descartadas por antigüedad) en "+acquisition.attemptCount+" intentos · "+(acquisition.targetAccuracyReached?"objetivo ≤25 m alcanzado":"no se alcanzó el objetivo ≤25 m")+" · "+Math.round(elapsedMs)+" ms · antigüedad "+Math.round(ageMs)+" ms · proveedor "+(position.provider||"navegador")+providerNote+". Coordenadas no guardadas."});
       }
     }
   } catch(error) {
@@ -407,8 +404,8 @@ export async function runLocalChecks(doc,content) {
     const permissionDenied=(isNativePluginError&&normalizedCode===3)||Number(error?.code)===1;
     const servicesDisabled=isNativePluginError&&(normalizedCode===7||normalizedCode===17);
     const timedOut=(isNativePluginError&&normalizedCode===10)||Number(error?.code)===3;
-    const errorLabel=permissionDenied?"permiso denegado":servicesDisabled?"servicio de ubicación desactivado":timedOut?"tiempo de espera agotado":rawCode==="GPS_PROVIDER_DISABLED"?"proveedor GPS desactivado":rawCode==="GPS_HARDWARE_UNAVAILABLE"?"hardware GPS no disponible":rawCode==="GPS_FIX_TIMEOUT"?"sin fijación GNSS dentro del tiempo límite":rawCode==="NON_GNSS_PROVIDER"?"proveedor no GNSS":String(error?.name||"Error");
-    checks.push({label:"Prueba GPS real",status:"bad",detail:"No se obtuvo posición en "+Math.round(elapsedMs)+" ms · "+errorLabel+" · "+(Number(error?.attemptCount)||0)+" intentos · "+(Number(error?.sampleCount)||0)+" muestras · "+(Number(error?.staleSampleCount)||0)+" descartadas por antigüedad · código "+(rawCode||"sin código")+satelliteDetail+(gnssDiagnostics?.trackingServiceActive?" · servicio GNSS en primer plano activo":"")});
+    const errorLabel=permissionDenied?"permiso denegado":servicesDisabled?"servicio de ubicación desactivado":timedOut?"tiempo de espera agotado":rawCode==="GPS_PROVIDER_DISABLED"?"proveedor GPS desactivado":rawCode==="GPS_HARDWARE_UNAVAILABLE"?"hardware GPS no disponible":rawCode==="GPS_FIX_TIMEOUT"?"sin posición dentro del tiempo límite":String(error?.name||"Error");
+    checks.push({label:"Prueba de ubicación precisa",status:"bad",detail:"No se obtuvo posición en "+Math.round(elapsedMs)+" ms · "+errorLabel+" · "+(Number(error?.attemptCount)||0)+" intentos · "+(Number(error?.sampleCount)||0)+" muestras · "+(Number(error?.staleSampleCount)||0)+" descartadas por antigüedad · código "+(rawCode||"sin código")+satelliteDetail+(gnssDiagnostics?.trackingServiceActive?" · servicio GNSS en primer plano activo":"")});
   }
   try {
     const latestNative = await getLocationDiagnostics();
@@ -420,9 +417,11 @@ export async function runLocalChecks(doc,content) {
         ? " · satélites GNSS usados/vistos: " + (Number.isFinite(satelliteCount) && satelliteCount >= 0 ? satelliteCount : "?") + "/" + satelliteView
         : " · satélites GNSS: aún sin telemetría";
       const lastFixAccuracy = Number(latestNative.lastFixAccuracyMeters);
+      const lastFixAge = Number(latestNative.lastFixAgeMs);
+      const lastFixProvider = String(latestNative.lastFixProvider || "desconocido");
       const lastFixDetail = Number.isFinite(lastFixAccuracy) && lastFixAccuracy > 0
-        ? " · última fijación GPS: ±" + Math.round(lastFixAccuracy) + " m"
-        : " · sin fijación GPS almacenada";
+        ? " · última posición almacenada ±" + Math.round(lastFixAccuracy) + " m (" + lastFixProvider + ", " + (Number.isFinite(lastFixAge) ? Math.round(lastFixAge / 1000) + " s" : "antigüedad desconocida") + ")"
+        : " · sin posición almacenada";
       const serviceDetail = " · servicio en primer plano: " + (latestNative.trackingServiceActive ? "activo" : "inactivo")
         + " · watches nativos: " + Number(latestNative.activeWatchCount || 0)
         + " · callbacks GPS: " + Number(latestNative.watchCallbackCount || 0)
@@ -435,7 +434,7 @@ export async function runLocalChecks(doc,content) {
         + satelliteDetail + lastFixDetail + serviceDetail;
       const providerCheck = checks.find(item => item.label === "Proveedor GPS GNSS del dispositivo");
       if (providerCheck) {
-        providerCheck.status = gpsReady ? "good" : "bad";
+        providerCheck.status = !gpsReady ? "bad" : (Number.isFinite(satelliteCount) && satelliteCount > 0 ? "good" : "warn");
         providerCheck.detail = providerDetail;
       }
       const activeWatchCount = Number(latestNative.activeWatchCount || 0);
