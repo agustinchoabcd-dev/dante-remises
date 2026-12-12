@@ -344,12 +344,15 @@ export async function runLocalChecks(doc,content) {
     locationDiagnostics=await getLocationDiagnostics();
     if(locationDiagnostics?.native===true) {
       const gpsReady=locationDiagnostics.hasGpsHardware===true&&locationDiagnostics.gpsProviderEnabled===true&&locationDiagnostics.finePermission===true;
+      const satellitesUsed=Number(locationDiagnostics.satellitesUsedInFix),satellitesSeen=Number(locationDiagnostics.satellitesInView);
+      const gnssHasFix=Number.isFinite(satellitesUsed)&&satellitesUsed>0;
+      const gnssDetail=Number.isFinite(satellitesSeen)&&satellitesSeen>=0?" · estado GNSS "+(gnssHasFix?"con satélites en uso":satellitesSeen+" visibles, 0 en uso"):"";
       const satelliteCount=Number(locationDiagnostics.satellitesUsedInFix),satelliteView=Number(locationDiagnostics.satellitesInView);
       const satelliteDetail=Number.isFinite(satelliteView)&&satelliteView>=0?" · satélites GNSS usados/vistos: "+(Number.isFinite(satelliteCount)&&satelliteCount>=0?satelliteCount:"?")+"/"+satelliteView:" · satélites GNSS: aún sin telemetría";
       const lastFixAccuracy=Number(locationDiagnostics.lastFixAccuracyMeters);
       const lastFixDetail=Number.isFinite(lastFixAccuracy)&&lastFixAccuracy>0?" · última fijación GPS: ±"+Math.round(lastFixAccuracy)+" m":" · sin fijación GPS almacenada";
-      const providerDetail="GNSS: "+(locationDiagnostics.hasGpsHardware?"hardware presente":"hardware no detectado")+" · proveedor GPS: "+(locationDiagnostics.gpsProviderEnabled?"activado":"desactivado")+" · permiso preciso: "+(locationDiagnostics.finePermission?"concedido":"no concedido")+" · proveedor de red: "+(locationDiagnostics.networkProviderEnabled?"disponible":"no disponible")+(locationDiagnostics.trackingServiceActive?" · servicio en primer plano activo":"")+satelliteDetail+lastFixDetail;
-      checks.push({label:"Proveedor GPS GNSS del dispositivo",status:gpsReady?"good":"bad",detail:providerDetail});
+      const providerDetail="GNSS: "+(locationDiagnostics.hasGpsHardware?"hardware presente":"hardware no detectado")+" · proveedor GPS: "+(locationDiagnostics.gpsProviderEnabled?"activado":"desactivado")+" · permiso preciso: "+(locationDiagnostics.finePermission?"concedido":"no concedido")+" · proveedor de red: "+(locationDiagnostics.networkProviderEnabled?"disponible":"no disponible")+(locationDiagnostics.trackingServiceActive?" · servicio en primer plano activo":"")+satelliteDetail+gnssDetail+lastFixDetail;
+      checks.push({label:"Proveedor GPS GNSS del dispositivo",status:!gpsReady?"bad":gnssHasFix?"good":"warn",detail:providerDetail});
     } else {
       checks.push({label:"Proveedor GPS GNSS del dispositivo",status:"neutral",detail:"La plataforma web no expone el estado del proveedor GNSS nativo."});
     }
@@ -372,7 +375,7 @@ export async function runLocalChecks(doc,content) {
       checks.push({label:"Prueba GPS real",status:"bad",detail:"El dispositivo no informa hardware GPS. No se usará una ubicación aproximada como sustituto."});
     }
     else {
-      const acquisition=await acquireBestGpsFix({targetAccuracyMeters:25,attempts:1,attemptTimeoutMs:60_000,enableLocationFallback:false,maxFixAgeMs:5_000});
+      const acquisition=await acquireBestGpsFix({targetAccuracyMeters:25,attempts:1,attemptTimeoutMs:60_000,enableLocationFallback:true,maxFixAgeMs:5_000});
       const position=acquisition.position;
       const accuracy=Number(position?.coords?.accuracy);
       if(locationDiagnostics?.native===true&&position?.provider!=="gps") throw Object.assign(new Error("El dispositivo no devolvió una posición del proveedor GPS GNSS."),{code:"NON_GNSS_PROVIDER"});
