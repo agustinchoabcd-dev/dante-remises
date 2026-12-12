@@ -235,6 +235,28 @@ public class DantePreciseLocationPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void startTrackingService(PluginCall call) {
+        Long requestedInterval = call.getLong("intervalMs");
+        long intervalMs = requestedInterval == null ? 2000L : Math.max(1000L, Math.min(10000L, requestedInterval));
+        try {
+            DanteLocationForegroundService.start(getContext(), intervalMs);
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("LOCATION_FOREGROUND_SERVICE_START_FAILED: " + String.valueOf(error.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void stopTrackingService(PluginCall call) {
+        try {
+            if (activeWatches.isEmpty()) DanteLocationForegroundService.stop(getContext());
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("LOCATION_FOREGROUND_SERVICE_STOP_FAILED: " + String.valueOf(error.getMessage()));
+        }
+    }
+
+    @PluginMethod
     public void startWatch(PluginCall call) {
         final String watchId = call.getString("watchId");
         if (watchId == null || watchId.isEmpty()) {
