@@ -58,6 +58,9 @@ test("manual GPS diagnostics remain visible and classified separately from track
   assert.equal(result.latestManualDiagnostic.accuracyMeters,100);
   assert.equal(result.latestManualDiagnostic.quality,"Baja");
   assert.equal(result.latestManualDiagnostic.status,"warn");
+  const unusable=summarizeGpsMeasurements([{type:"measure",name:"gps.manual.diagnostic",durationMs:200,details:{accuracyMeters:151,failed:0}}]);
+  assert.equal(unusable.latestManualDiagnostic.quality,"Inaceptable");
+  assert.equal(unusable.latestManualDiagnostic.status,"bad");
   assert.equal(result.latestManualDiagnostic.ageMs,116);
   assert.deepEqual(result.trackingState,{watchActive:false,wantsOnline:false,status:"Inactivo en este dispositivo"});
 });
