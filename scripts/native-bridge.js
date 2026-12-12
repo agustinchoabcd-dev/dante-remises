@@ -40,8 +40,7 @@ export function getCurrentPosition(success, error, options = {}) {
     maximumAge: options.maximumAge ?? 0,
     enableLocationFallback: options.enableLocationFallback ?? true
   }).then(position => {
-    if (position && !position.provider) position.provider = "fused";
-    success?.(position);
+    if (position) success?.(position.provider ? position : { ...position, provider: "fused" });
   }).catch(error);
 }
 
@@ -82,8 +81,7 @@ export function watchPosition(success, error, options = {}) {
         lastWatchAccuracyMeters = Number(position.coords?.accuracy) || -1;
         lastWatchProvider = position.provider || "fused";
         lastWatchError = "";
-        if (!position.provider) position.provider = "fused";
-        success?.(position);
+        success?.(position.provider ? position : { ...position, provider: "fused" });
       });
       entry.nativeId = nativeId;
       if (entry.cancelled) Geolocation.clearWatch({ id: nativeId }).catch(() => {});
