@@ -214,14 +214,20 @@ test("manual GPS acquisition fails explicitly when the provider returns only sta
  );
 });
 
-test("manual GPS acquisition rejects approximate network-provider fixes on Android",async()=>{
- await assert.rejects(
-  acquireBestGpsFix({
-   getCurrentPositionImpl:success=>success({provider:"network",timestamp:10_000,coords:{accuracy:8}}),
-   attempts:1,attemptTimeoutMs:1000,nowImpl:()=>10_000
-  }),
-  error=>error.code==="NON_GNSS_PROVIDER"&&error.sampleCount===1
- );
+test("manual location acquisition accepts a fresh fused fix only when its reported accuracy is precise",async()=>{
+ const result=await acquireBestGpsFix({
+  getCurrentPositionImpl:success=>success({provider:"fused",timestamp:10_000,coords:{accuracy:8}}),
+  attempts:1,attemptTimeoutMs:1000,nowImpl:()=>10_000
+ });
+ assert.equal(result.position.provider,"fused");
+ assert.equal(result.targetAccuracyReached,true);
+ assert.equal(result.position.coords.accuracy,8);
+ const approximate=await acquireBestGpsFix({
+  getCurrentPositionImpl:success=>success({provider:"network",timestamp:10_000,coords:{accuracy:180}}),
+  attempts:1,attemptTimeoutMs:1000,nowImpl:()=>10_000
+ });
+ assert.equal(approximate.targetAccuracyReached,false);
+ assert.equal(approximate.position.coords.accuracy,180);
 });
 
 test("manual GPS acquisition preserves native GNSS timeout codes for Salud Operativa",async()=>{
