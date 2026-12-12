@@ -593,7 +593,7 @@ body:has(.admin-workspace) #driverHomeStatusDot{content:none!important;display:n
 <script type="module">
 import { getCurrentPosition, watchPosition, clearWatch, requestLocationPermission, requestPreciseLocationPermission, requestTripNotificationPermission, isGeolocationAvailable, chooseChatImage, isNativePlatform, getTripAlertToken, canDrawTripOverlay, requestTripOverlayPermission, canPostTripNotifications, openTripNotificationSettings, getPendingTripAction, clearPendingTripAction, stopTripAlert } from "./native-bridge.js";
 import { performanceMonitor as perf } from "./perf-monitor.mjs";
-import { mediaCache, sha256 } from "./media-cache.mjs";
+import { mediaCache, sha256, isBackblazeB2Url } from "./media-cache.mjs";
 import { createAvailabilityRefreshScheduler } from "./availability-refresh.mjs";
 import { diagnostics } from "./diagnostics-monitor.mjs";
 import { installAppTelemetry } from "./app-telemetry.mjs";
@@ -3013,7 +3013,11 @@ async function renderChatPeerAvatar(conversation){
     const readUrl=result.readUrl,sourceVersion=new URL(readUrl).pathname,cacheKey=`private:${currentUser.uid}:chat-profile:${otherUid}`;
     const cached=await mediaCache.get(cacheKey);
     if(cached?.version===sourceVersion)photo=await mediaCache.objectUrl(cacheKey);
-    else{
+    else if(isBackblazeB2Url(readUrl)){
+     // B2 signed URLs are intentionally rendered as remote images: fetching them
+     // as Blobs fails when bucket CORS is not enabled and only adds latency.
+     photo=readUrl;perf.mark('media-cache.chat-profile-direct');
+    }else{
      try{const response=await fetch(readUrl,{cache:'no-store'});if(!response.ok)throw new Error('Photo fetch failed');const blob=await response.blob();if(blob.size>0&&blob.size<=1_000_000){await mediaCache.put(cacheKey,blob,{version:sourceVersion,ttlMs:7*24*60*60*1000,privateUid:currentUser.uid,category:'chat-profile'});photo=await mediaCache.objectUrl(cacheKey)}else photo=readUrl}
      catch{photo=readUrl;perf.mark('media-cache.chat-profile-cors-fallback')}
     }
