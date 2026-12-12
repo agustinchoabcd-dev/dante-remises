@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createMediaCache, dataUrlToBlob, sha256 } from "./media-cache.mjs";
+import { createMediaCache, dataUrlToBlob, isBackblazeB2Url, sha256 } from "./media-cache.mjs";
+
+test("recognizes HTTPS Backblaze B2 signed URLs without accepting other hosts", () => {
+  assert.equal(isBackblazeB2Url("https://s3.us-east-005.backblazeb2.com/bucket/photo.jpg?X-Amz-Signature=secret"), true);
+  assert.equal(isBackblazeB2Url("https://f005.backblazeb2.com/file/bucket/photo.jpg"), true);
+  assert.equal(isBackblazeB2Url("http://s3.us-east-005.backblazeb2.com/bucket/photo.jpg"), false);
+  assert.equal(isBackblazeB2Url("https://example.com/photo.jpg"), false);
+  assert.equal(isBackblazeB2Url("not a URL"), false);
+});
 
 test("converts Base64 data URLs into typed Blobs", () => {
   const blob = dataUrlToBlob("data:image/png;base64,aGVsbG8=");
