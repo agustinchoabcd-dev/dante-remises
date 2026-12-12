@@ -251,7 +251,7 @@ test("driver GPS uses high-accuracy fused location while the foreground service 
   assert.match(html,/requestPreciseLocationPermission\(\)/);
   assert.match(html,/maximumAge:0,timeout:60000,interval:2000,minimumUpdateInterval:1000,enableLocationFallback:true/);
   assert.doesNotMatch(html,/pos\?\.provider!==["']gps["']/);
-  assert.match(html,/maxAccuracyMeters:25/);
+  assert.match(html,/maxAccuracyMeters:150/);
   assert.match(html,/activeNavigation\?2000:4000/);
 });
 test("GNSS diagnostics remain available while fused location delivers the driver fixes",()=>{
