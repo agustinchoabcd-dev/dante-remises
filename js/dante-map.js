@@ -141,7 +141,9 @@
     const before = Math.max(0,boundary-feather);
     const after = Math.min(1,boundary+feather);
     const blend = interpolateHexColor(completed,pendingStart,.5);
-    const expression = ['interpolate',['linear'],['line-progress'],0,completed,before,completed,boundary,blend,after,pendingStart];
+    const expression = ['interpolate',['linear'],['line-progress'],0,completed];
+    if(before>0)expression.push(before,completed);
+    expression.push(boundary,blend,after,pendingStart);
     if(after<1)expression.push(1,pendingEnd);
     return expression;
   }
