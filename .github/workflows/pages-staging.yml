@@ -7,7 +7,7 @@ on:
       - mapbox-migration-prototype
       - role-modularization
       - feat/driver-requests-navigation
-  pull_request:
+  pull_request_target:
     branches:
       - dante-test
     paths:
@@ -32,11 +32,13 @@ concurrency:
 jobs:
   deploy-staging:
     name: Publish isolated web staging
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.title, '[deploy-staging]')
+    if: github.event_name != 'pull_request_target' || (contains(github.event.pull_request.title, '[deploy-staging]') && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout migration branch
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
