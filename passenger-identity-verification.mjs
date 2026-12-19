@@ -35,6 +35,7 @@ export function mountPassengerIdentityVerification({ root, api } = {}) {
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><p data-passenger-identity-status class="hint" role="status" aria-live="polite">Consultando el estado…</p><button type="button" class="secondary" data-identity-refresh>Actualizar estado</button></div>
       <div data-passenger-identity-form>
+        <p class="hint" role="note">Entorno de pruebas: usá únicamente imágenes ficticias. No cargues DNI ni selfies reales hasta que Dante Remises defina la política de conservación y eliminación de documentos.</p>
         <div class="field"><label for="passengerIdentityDni">Frente del DNI</label>
           <input id="passengerIdentityDni" type="file" accept="image/*">
           <small class="muted">Asegurate de que el nombre, número y fotografía se lean con claridad.</small></div>
