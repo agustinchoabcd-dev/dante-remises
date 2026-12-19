@@ -5,6 +5,16 @@ on:
     branches: [dante-test, cache-optimization, parallax-optimization, chat-media-integration, chat-ui-fixes-4b564f, trip-request-alerts]
     paths:
       - 'chat-client.mjs'
+      - 'identity-verification-client.mjs'
+      - 'identity-verification-client.test.mjs'
+      - 'identity-verification-panel.mjs'
+      - 'passenger-identity-verification.mjs'
+      - 'roles/passenger.mjs'
+      - 'roles/operator.mjs'
+      - 'views/passenger.html'
+      - 'views/central.html'
+      - 'views/admin/shell.html'
+      - 'views/admin/verifications.html'
       - 'chat-history-cache.mjs'
       - 'chat-history-cache.test.mjs'
       - 'chat-client.test.mjs'
@@ -79,6 +89,10 @@ jobs:
           node --check app-telemetry.mjs
           node --check trip-alerts-client.mjs
           node --check admin/health-dashboard.mjs
+          node --check admin/sections/verifications.mjs
+          node --check identity-verification-client.mjs
+          node --check identity-verification-panel.mjs
+          node --check passenger-identity-verification.mjs
           node --check scripts/native-bridge.js
           node --check admin/dropbox-report-upload.mjs
           node --check admin/sections/health.mjs
@@ -89,4 +103,4 @@ jobs:
           node -e "const fs=require('node:fs');const html=fs.readFileSync('index.html','utf8');const match=html.match(/<script type=\"module\">([\\s\\S]*?)<\\/script>/);if(!match)throw new Error('Inline module not found');fs.writeFileSync('/tmp/dante-index-inline.mjs',match[1]);"
           node --check /tmp/dante-index-inline.mjs
       - name: Run chat client tests
-        run: node --test media-cache.test.mjs chat-client.test.mjs chat-history-cache.test.mjs perf-monitor.test.mjs diagnostics-monitor.test.mjs availability-refresh.test.mjs app-telemetry.test.mjs trip-alerts-client.test.mjs chat-ui.test.mjs admin/health-dashboard.test.mjs admin/dropbox-report-upload.test.mjs js/dante-geocoding.test.mjs
+        run: node --test identity-verification-client.test.mjs media-cache.test.mjs chat-client.test.mjs chat-history-cache.test.mjs perf-monitor.test.mjs diagnostics-monitor.test.mjs availability-refresh.test.mjs app-telemetry.test.mjs trip-alerts-client.test.mjs chat-ui.test.mjs admin/health-dashboard.test.mjs admin/dropbox-report-upload.test.mjs js/dante-geocoding.test.mjs
