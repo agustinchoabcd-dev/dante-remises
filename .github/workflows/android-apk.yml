@@ -6,6 +6,7 @@ on:
   pull_request:
     branches:
       - main
+      - dante-test
       - feat/driver-home-connected-map
       - trip-request-alerts
       - trip-alerts-corrections
@@ -16,6 +17,10 @@ on:
       - 'admin-panel.mjs'
       - 'admin-panel.test.mjs'
       - 'admin/**'
+      - 'identity-verification-client.mjs'
+      - 'identity-verification-client.test.mjs'
+      - 'identity-verification-panel.mjs'
+      - 'passenger-identity-verification.mjs'
       - 'admin-panel.mjs'
       - 'admin-panel.test.mjs'
       - 'diagnostics-monitor.mjs'
