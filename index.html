@@ -575,7 +575,7 @@ body:has(.admin-workspace) #driverHomeStatusDot{content:none!important;display:n
 <p class="hint chat-status" id="chatStatus" role="status">Preparando mensajería…</p>
 <div id="chatConversationList" class="chat-conversation-list" aria-label="Conversaciones"></div>
 <div class="chatbox">
-<div class="chathead"><div class="chathead-main"><div class="chat-peer-avatar" id="chatPeerAvatar" aria-hidden="true">👤</div><div class="chathead-copy"><strong id="chatTitle">Elegí una conversación</strong><button type="button" id="chatPeerSelect" class="chat-peer-select hidden" aria-haspopup="true" aria-expanded="false"><span id="chatPeerSelectLabel">Elegí con quién hablar</span><span class="chat-peer-caret" aria-hidden="true">▼</span></button><div id="chatPeerMenu" class="chat-peer-menu hidden" role="menu" aria-label="Conversaciones y operadores"></div><div class="muted" style="color:#d5deea">Dante Remises · Santa Rosa de Calamuchita</div></div><button class="chat-refresh-icon" id="chatRefreshButton" type="button" aria-label="Actualizar conversaciones" title="Actualizar conversaciones"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.6 9a7 7 0 0 1 11.8-2L20 12M4 12l2.6 5a7 7 0 0 0 11.8-2"/></svg></button><button type="button" id="chatFullscreenButton" class="chat-fullscreen-button" aria-label="Expandir chat a pantalla completa" title="Pantalla completa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"/></svg></button></div></div>
+<div class="chathead"><div class="chathead-main"><div class="chat-peer-avatar" id="chatPeerAvatar" aria-hidden="true">👤</div><div class="chathead-copy"><strong id="chatTitle">Elegí una conversación</strong><span id="chatPeerIdentityBadge" class="identity-verified-badge hidden" aria-label="Cuenta verificada">✓ Verificado</span><button type="button" id="chatPeerSelect" class="chat-peer-select hidden" aria-haspopup="true" aria-expanded="false"><span id="chatPeerSelectLabel">Elegí con quién hablar</span><span class="chat-peer-caret" aria-hidden="true">▼</span></button><div id="chatPeerMenu" class="chat-peer-menu hidden" role="menu" aria-label="Conversaciones y operadores"></div><div class="muted" style="color:#d5deea">Dante Remises · Santa Rosa de Calamuchita</div></div><button class="chat-refresh-icon" id="chatRefreshButton" type="button" aria-label="Actualizar conversaciones" title="Actualizar conversaciones"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.6 9a7 7 0 0 1 11.8-2L20 12M4 12l2.6 5a7 7 0 0 0 11.8-2"/></svg></button><button type="button" id="chatFullscreenButton" class="chat-fullscreen-button" aria-label="Expandir chat a pantalla completa" title="Pantalla completa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"/></svg></button></div></div>
 <div class="chat-history-toolbar"><button class="secondary hidden" id="chatLoadOlderButton" type="button">Cargar mensajes anteriores</button></div><div class="messages" id="messages" aria-live="polite"><div class="msg">Todavía no hay una conversación abierta.</div></div>
 <span id="chatRecordingStatus" class="hint chat-recording-status" role="status"></span>
 
@@ -3036,6 +3036,14 @@ async function renderChatPeerAvatar(conversation){
  const target=byId('chatPeerAvatar');if(!target)return;
  const version=++chatPeerAvatarLoadVersion;
  const otherUid=Object.keys(conversation?.participantUids||{}).find(uid=>uid!==currentUser?.uid);
+ const identityBadge=byId('chatPeerIdentityBadge');
+ if(identityBadge){
+  identityBadge.classList.add('hidden');
+  if(otherUid)void getIdentityVerificationApi().then(api=>api.getBadge(otherUid)).then(result=>{
+   if(version===chatPeerAvatarLoadVersion&&activeChatConversation?.conversationId===conversation?.conversationId)
+    identityBadge.classList.toggle('hidden',result?.verified!==true);
+  }).catch(()=>{});
+ }
  let photo=otherUid?staffPhotos[otherUid]?.profilePhoto:'';
  target.replaceChildren();target.textContent='👤';
  if(!photo&&otherUid){
@@ -4560,6 +4568,7 @@ html[data-theme="light"] #chat .card.panel{background:linear-gradient(145deg,#ff
 #chat .chathead{min-height:78px;padding:15px 17px;background:radial-gradient(ellipse at 100% 0,rgba(0,255,130,.2),transparent 48%),linear-gradient(115deg,#03180c,#07512a 62%,#087e3e);border-bottom:1px solid rgba(0,255,130,.42)}
 #chat .chat-peer-avatar{width:46px;height:46px;flex-basis:46px;border:2px solid #00f47b;background:#071c10;color:#00ed79;box-shadow:0 0 0 4px rgba(0,255,120,.1),0 0 20px rgba(0,255,120,.2)}
 #chat .chathead-copy strong{font-size:16px;letter-spacing:-.02em;color:#f1fff6}
+.identity-verified-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;background:#dcfce7;color:#166534;font-size:11px;font-weight:800;white-space:nowrap}.identity-verified-badge.hidden{display:none}
 #chat .chathead-copy .muted{font-size:11px;letter-spacing:.035em;opacity:.9}
 #chat .chat-peer-menu{background:var(--surface);border-color:rgba(0,238,112,.3);box-shadow:0 14px 35px #0008}
 #chat .chat-peer-menu button{color:var(--ink);border-radius:9px}
