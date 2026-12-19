@@ -9,6 +9,7 @@ const SECTION_FILES = Object.freeze({
   fleet: "./views/admin/fleet.html",
   trips: "./views/admin/trips.html",
   passengers: "./views/admin/passengers.html",
+  verifications: "./views/admin/verifications.html",
   health: "./views/admin/health.html",
   staff: "./views/admin/staff.html"
 });
@@ -17,12 +18,13 @@ const SECTION_MODULES = Object.freeze({
   fleet: () => import("./admin/sections/fleet.mjs"),
   trips: () => import("./admin/sections/trips.mjs"),
   passengers: () => import("./admin/sections/passengers.mjs"),
+  verifications: () => import("./admin/sections/verifications.mjs"),
   health: () => import("./admin/sections/health.mjs"),
   staff: () => import("./admin/sections/staff.mjs")
 });
 const LABELS = Object.freeze({
   overview: "Resumen", fleet: "Flota", trips: "Viajes",
-  passengers: "Pasajeros", health: "Salud operativa", staff: "Personal"
+  passengers: "Pasajeros", verifications: "Verificaciones", health: "Salud operativa", staff: "Personal"
 });
 
 export async function mount(root, context = {}) {
