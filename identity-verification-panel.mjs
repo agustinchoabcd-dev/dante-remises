@@ -1,7 +1,7 @@
 export function mountIdentityVerificationPanel({ root, api } = {}) {
   if (!root?.replaceChildren || !api) throw new TypeError("Identity verification panel requires a root and API client");
   const doc = root.ownerDocument;
-  root.innerHTML = \`
+  root.innerHTML = `
     <section class="card panel identity-verification-review">
       <div class="admin-section-heading">
         <div><h3>Verificación de identidad</h3><p>Revisá las solicitudes voluntarias de DNI y selfie. Sólo operadores y administradores pueden tomar decisiones.</p></div>
@@ -19,7 +19,7 @@ export function mountIdentityVerificationPanel({ root, api } = {}) {
         <div data-identity-list class="admin-history-list" aria-label="Solicitudes de verificación"></div>
         <div data-identity-detail class="admin-passenger-card"><p class="muted">Seleccioná una solicitud para revisar sus documentos.</p></div>
       </div>
-    </section>\`;
+    </section>`;
   const filter = root.querySelector("[data-identity-filter]");
   const refreshButton = root.querySelector("[data-identity-refresh]");
   const status = root.querySelector("[data-identity-status]");
