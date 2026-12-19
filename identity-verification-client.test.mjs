@@ -31,7 +31,7 @@ test("identity verification client uploads only to the same Worker origin and ro
   assert.equal(calls[0].url, "https://worker.example.test/v1/chat/identity-verification/upload?ticket=abc");
   assert.equal(calls[0].options.method, "POST");
   assert.equal(calls[0].options.headers["Content-Type"], "image/jpeg");
-  await assert.rejects(() => api.upload("https://attacker.example/upload?ticket=abc", blob), /destino de carga inválido/i);
+  assert.throws(() => api.upload("https://attacker.example/upload?ticket=abc", blob), /destino de carga inválido/i);
   assert.equal(calls.length, 1);
 });
 
