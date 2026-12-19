@@ -31,7 +31,7 @@ export function mountPassengerIdentityVerification({ root, api } = {}) {
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">
         <div><h3>Verificación de identidad <span aria-hidden="true">✓</span></h3>
           <p class="muted">Es opcional. Si querés, podés verificar tu cuenta enviando el frente de tu DNI y una selfie tomada con la cámara frontal.</p></div>
-        <span data-identity-badge class="admin-history-status hidden">Cuenta verificada</span>
+        <span data-identity-badge class="identity-verified-badge hidden">Cuenta verificada</span>
       </div>
       <p data-passenger-identity-status class="hint" role="status" aria-live="polite">Consultando el estado…</p>
       <div data-passenger-identity-form>
