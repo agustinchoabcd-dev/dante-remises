@@ -16,6 +16,7 @@ export async function mount(context) {
   if (photoReady === null) {
     // A temporary photo-service failure must not turn an authenticated session into a blank screen.
     context.showView("pasajero");
+    try { await context.mountPassengerIdentityVerification?.(); } catch (error) { console.warn("No se pudo cargar la verificación opcional:", error); }
     return { view: "pasajero", photoReady: false, photoCheckUnavailable: true };
   }
 
