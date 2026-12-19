@@ -713,6 +713,43 @@ const LOCATIONIQ_KEY='pk.5345850e051f788db6c1274d8cb1eb72';
 const PROFILE_PHOTO_WORKER='https://dante-remises-b2-test.agustinchoabcd.workers.dev';
 // Shared B2 + chat Worker; media and operator-selector routes stay fail-closed until their dedicated configuration is enabled.
 const CHAT_API_BASE_URL='https://dante-remises-b2-test.agustinchoabcd.workers.dev'; // Shared B2 + chat Worker; Firebase ID tokens are sent per request.
+let identityVerificationApiPromise=null,passengerIdentityVerificationCleanup=null,operatorIdentityVerificationCleanup=null;
+async function getIdentityVerificationApi(){
+ if(!identityVerificationApiPromise){
+  identityVerificationApiPromise=import('./identity-verification-client.mjs').then(({createIdentityVerificationClient})=>createIdentityVerificationClient({
+   baseUrl:CHAT_API_BASE_URL+'/v1/chat/identity-verification',
+   getToken:()=>currentUser?.getIdToken(),
+   fetchImpl:window.fetch.bind(window)
+  })).catch(error=>{identityVerificationApiPromise=null;throw error});
+ }
+ return identityVerificationApiPromise;
+}
+function unmountPassengerIdentityVerification(){
+ const cleanup=passengerIdentityVerificationCleanup;passengerIdentityVerificationCleanup=null;
+ if(cleanup)cleanup();
+}
+async function mountPassengerIdentityVerification(){
+ const root=byId('passengerIdentityVerificationMount');
+ if(!root||!currentUser||!isPassengerWorkspaceActive())return;
+ unmountPassengerIdentityVerification();
+ const [api,module]=await Promise.all([getIdentityVerificationApi(),import('./passenger-identity-verification.mjs')]);
+ if(!root.isConnected||!isPassengerWorkspaceActive())return;
+ passengerIdentityVerificationCleanup=module.mountPassengerIdentityVerification({root,api});
+}
+function unmountOperatorIdentityVerification(){
+ const cleanup=operatorIdentityVerificationCleanup;operatorIdentityVerificationCleanup=null;
+ if(cleanup)cleanup();
+ byId('operatorIdentityVerificationSection')?.classList.add('hidden');
+}
+async function mountOperatorIdentityVerification(){
+ const root=byId('operatorIdentityVerificationMount'),section=byId('operatorIdentityVerificationSection');
+ if(!root||!section||!currentUser||!isOperatorWorkspaceActive())return;
+ unmountOperatorIdentityVerification();
+ const [api,module]=await Promise.all([getIdentityVerificationApi(),import('./identity-verification-panel.mjs')]);
+ if(!root.isConnected||!isOperatorWorkspaceActive())return;
+ section.classList.remove('hidden');
+ operatorIdentityVerificationCleanup=module.mountIdentityVerificationPanel({root,api});
+}
 async function syncDriverPushRegistration(user,role,isCurrent=()=>true){
  if(!isCurrent()||!isNativePlatform()||!user||!['driver','admin'].includes(role?.role))return;
  try{
@@ -1264,6 +1301,7 @@ function watchTripLocation(id){
 }
 function stopTripLocationWatch(){if(tripLocationUnsub){tripLocationUnsub();tripLocationUnsub=null}stopPassengerLocationWatch()}
 function suspendPassengerWorkspace(){
+ unmountPassengerIdentityVerification();
  passengerViewGeneration++;passengerRouteRequestVersion++;passengerPhotoLoadVersion++;
  autocompleteRequestIds.origin++;autocompleteRequestIds.destination++;
  Object.values(searchTimers).forEach(timer=>clearTimeout(timer));
@@ -2750,7 +2788,7 @@ const operatorPresenceController=createOperatorPresenceController({
 });
 function sendOperatorPresence(){return operatorPresenceController.send()}
 function startOperatorPresence(){operatorPresenceUnavailable=false;return operatorPresenceController.start()}
-function stopOperatorPresence(){return operatorPresenceController.stop()}
+function stopOperatorPresence(){unmountOperatorIdentityVerification();return operatorPresenceController.stop()}
 function setChatStatus(message){byId('chatStatus').textContent=message}
 function stopChatEvents(){if(chatEventReconnectTimer!==null){clearTimeout(chatEventReconnectTimer);chatEventReconnectTimer=null}if(chatEventController){chatEventController.abort();chatEventController=null}}
 function stopChatPolling(){if(chatPollTimer!==null){clearInterval(chatPollTimer);chatPollTimer=null}if(chatOperatorPollTimer!==null){clearInterval(chatOperatorPollTimer);chatOperatorPollTimer=null}cancelChatRecording();stopChatEvents()}
@@ -4046,6 +4084,13 @@ onAuthStateChanged(auth,async user=>{
     loadPassengerPhoto:async()=>{passengerPhotoReady=false;return await loadPassengerPhoto()},
     showView,
     showPassengerOnboarding,
+    getIdentityVerificationApi,
+    mountPassengerIdentityVerification,
+    unmountPassengerIdentityVerification,
+    mountOperatorIdentityVerification,
+    unmountOperatorIdentityVerification,
+    stopOperatorPresence,
+    suspendPassengerWorkspace,
     startOperatorPresence,
     isCurrent:()=>authGeneration===authStateGeneration,
     syncDriverPushRegistration:(user,role)=>syncDriverPushRegistration(user,role,()=>authGeneration===authStateGeneration),
