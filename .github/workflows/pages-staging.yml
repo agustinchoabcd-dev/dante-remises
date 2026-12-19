@@ -10,16 +10,6 @@ on:
   pull_request_target:
     branches:
       - dante-test
-    paths:
-      - index.html
-      - views/**
-      - admin/**
-      - roles/**
-      - scripts/copy-web.mjs
-      - identity-verification-client.mjs
-      - identity-verification-panel.mjs
-      - passenger-identity-verification.mjs
-      - .github/workflows/pages-staging.yml
   workflow_dispatch:
 
 permissions:
@@ -32,7 +22,7 @@ concurrency:
 jobs:
   deploy-staging:
     name: Publish isolated web staging
-    if: github.event_name != 'pull_request_target' || (contains(github.event.pull_request.title, '[deploy-staging]') && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name != 'pull_request_target' || contains(github.event.pull_request.title, '[deploy-staging]')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout migration branch
