@@ -364,7 +364,7 @@ jobs:
         run: npm install --include=optional
 
       - name: Inject Mapbox and Geoapify public keys for the experimental migration build
-        if: github.ref_name == 'mapbox-migration-prototype' || github.head_ref == 'mapbox-migration-prototype' || github.ref_name == 'role-modularization' || github.head_ref == 'role-modularization' || github.ref_name == 'feat/driver-home-connected-map' || github.head_ref == 'feat/driver-home-connected-map' || github.ref_name == 'feat/driver-requests-navigation' || github.head_ref == 'feat/driver-requests-navigation' || github.ref_name == 'dante-test' || github.head_ref == 'dante-test'
+        if: github.ref_name == 'mapbox-migration-prototype' || github.head_ref == 'mapbox-migration-prototype' || github.ref_name == 'role-modularization' || github.head_ref == 'role-modularization' || github.ref_name == 'feat/driver-home-connected-map' || github.head_ref == 'feat/driver-home-connected-map' || github.ref_name == 'feat/driver-requests-navigation' || github.head_ref == 'feat/driver-requests-navigation' || github.ref_name == 'dante-test' || github.head_ref == 'dante-test' || github.base_ref == 'dante-test'
         env:
           MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
           GEOAPIFY_API_KEY: ${{ secrets.GEOAPIFY_API_KEY }}
@@ -429,6 +429,21 @@ jobs:
           path.write_text(html.replace(marker, script + marker, 1), encoding="utf-8")
           print("Embedded Android build metadata:", json.dumps(info, ensure_ascii=False))
           PY
+
+      - name: Create isolated Pages staging project if needed
+        if: github.event_name == 'pull_request' && github.base_ref == 'dante-test' && contains(github.event.pull_request.title, '[deploy-staging]')
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 pages project create dante-remises-staging --production-branch dante-test
+
+      - name: Deploy dante-test web to isolated Pages staging
+        if: github.event_name == 'pull_request' && github.base_ref == 'dante-test' && contains(github.event.pull_request.title, '[deploy-staging]')
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 pages deploy www --project-name=dante-remises-staging --branch=dante-test --commit-dirty=true
 
       - name: Generate Android project
         run: npx cap add android
