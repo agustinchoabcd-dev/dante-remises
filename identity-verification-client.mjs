@@ -39,10 +39,13 @@ export function createIdentityVerificationClient({ baseUrl, getToken, fetchImpl 
       return request("/upload-url", { method: "POST", body: { requestId, kind } });
     },
     upload(uploadUrl, imageBlob) {
-      if (typeof uploadUrl !== "string" || !uploadUrl.startsWith(base.split("/v1/")[0] + "/")) {
+      let target, expected;
+      try { target = new URL(uploadUrl); expected = new URL(base); }
+      catch { throw new TypeError("El servidor devolvió un destino de carga inválido."); }
+      if (target.origin !== expected.origin || !target.pathname.startsWith(expected.pathname + "/upload")) {
         throw new TypeError("El servidor devolvió un destino de carga inválido.");
       }
-      return request(uploadUrl.slice(base.split("/v1/identity-verification")[0].length), {
+      return request(target.pathname.slice(expected.pathname.length) + target.search, {
         method: "POST", body: imageBlob, contentType: "image/jpeg"
       });
     },
