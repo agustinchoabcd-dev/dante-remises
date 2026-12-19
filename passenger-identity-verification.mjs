@@ -26,7 +26,7 @@ function makeIdentityRequestId() {
 export function mountPassengerIdentityVerification({ root, api } = {}) {
   if (!root?.replaceChildren || !api) throw new TypeError("Passenger identity verification requires a root and API client");
   const doc = root.ownerDocument;
-  root.innerHTML = \`
+  root.innerHTML = `
     <section class="card panel passenger-identity-verification" style="margin-top:14px">
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">
         <div><h3>Verificación de identidad <span aria-hidden="true">✓</span></h3>
@@ -48,7 +48,7 @@ export function mountPassengerIdentityVerification({ root, api } = {}) {
         <div class="actions"><button type="button" class="primary" data-identity-submit disabled>Enviar para revisión</button></div>
         <p class="hint">La solicitud no es obligatoria y no afecta tu posibilidad de pedir viajes. Los documentos se guardan en almacenamiento privado y sólo los revisan operadores y administradores autorizados.</p>
       </div>
-    </section>\`;
+    </section>`;
   const status = root.querySelector("[data-passenger-identity-status]");
   const refreshButton = root.querySelector("[data-identity-refresh]");
   const form = root.querySelector("[data-passenger-identity-form]");
