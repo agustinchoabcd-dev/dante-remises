@@ -188,3 +188,20 @@ test("operational health exposes expandable diagnostic panels with per-panel cop
   assert.match(module, /execCommand\?\.\("copy"\)/);
   assert.match(module, /removeEventListener\("click", onContentClick\)/);
 });
+
+
+test("identity verification is a separate admin section and its Android assets are bundled", async () => {
+  const panel = await readFile(new URL("./admin-panel.mjs", import.meta.url), "utf8");
+  const shell = await readFile(new URL("./views/admin/shell.html", import.meta.url), "utf8");
+  const copyScript = await readFile(new URL("./scripts/copy-web.mjs", import.meta.url), "utf8");
+  const section = await readFile(new URL("./admin/sections/verifications.mjs", import.meta.url), "utf8");
+  const template = await readFile(new URL("./views/admin/verifications.html", import.meta.url), "utf8");
+  assert.match(panel, /verifications: "\.\/views\/admin\/verifications\.html"/);
+  assert.match(panel, /verifications: \(\) => import\("\.\/admin\/sections\/verifications\.mjs"\)/);
+  assert.match(shell, /data-admin-section="verifications"/);
+  assert.match(section, /mountIdentityVerificationPanel/);
+  assert.match(template, /data-admin-verification-root/);
+  for (const asset of ["identity-verification-client.mjs", "identity-verification-panel.mjs", "admin/sections/verifications.mjs", "views/admin/verifications.html"]) {
+    assert.ok(copyScript.includes('"' + asset + '"'), "Missing identity verification asset: " + asset);
+  }
+});

@@ -28,6 +28,26 @@ jobs:
           cat /tmp/chat-unauth.json
           test "$status" = "401"
 
+      - name: Check identity verification routes authenticate before processing
+        run: |
+          base="https://dante-remises-b2-test.agustinchoabcd.workers.dev"
+          check_status() {
+            path="$1"
+            method="$2"
+            expected="$3"
+            actual="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 20 -X "$method" "$base$path")"
+            echo "$method $path -> HTTP $actual (expected $expected)"
+            test "$actual" = "$expected"
+          }
+          check_status "/v1/chat/identity-verification/status" GET 401
+          check_status "/v1/chat/identity-verification/badge?uid=smoke-test" GET 401
+          check_status "/v1/chat/identity-verification/upload-url" POST 401
+          check_status "/v1/chat/identity-verification/upload" POST 401
+          check_status "/v1/chat/identity-verification/submit" POST 401
+          check_status "/v1/chat/identity-verification/queue" GET 401
+          check_status "/v1/chat/identity-verification/document?uid=smoke-test&kind=dni" GET 401
+          check_status "/v1/chat/identity-verification/review" POST 401
+
       - name: Check GitHub Pages CORS preflight
         run: |
           headers="$(curl --silent --show-error --output /dev/null --dump-header - --request OPTIONS \

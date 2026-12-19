@@ -3,6 +3,7 @@ export async function mount(context) {
   const mounted = await context.loadRoleView("central");
   if (mounted?.stale || (context.isCurrent && !context.isCurrent())) return { stale: true };
   context.showView("central");
+  try { await context.mountOperatorIdentityVerification?.(); } catch (error) { console.warn("No se pudo cargar la bandeja de verificación:", error); }
   return { view: "central" };
 }
 
