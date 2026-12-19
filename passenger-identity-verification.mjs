@@ -33,7 +33,7 @@ export function mountPassengerIdentityVerification({ root, api } = {}) {
           <p class="muted">Es opcional. Si querés, podés verificar tu cuenta enviando el frente de tu DNI y una selfie tomada con la cámara frontal.</p></div>
         <span data-identity-badge class="identity-verified-badge hidden">Cuenta verificada</span>
       </div>
-      <p data-passenger-identity-status class="hint" role="status" aria-live="polite">Consultando el estado…</p>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><p data-passenger-identity-status class="hint" role="status" aria-live="polite">Consultando el estado…</p><button type="button" class="secondary" data-identity-refresh>Actualizar estado</button></div>
       <div data-passenger-identity-form>
         <div class="field"><label for="passengerIdentityDni">Frente del DNI</label>
           <input id="passengerIdentityDni" type="file" accept="image/*">
@@ -50,6 +50,7 @@ export function mountPassengerIdentityVerification({ root, api } = {}) {
       </div>
     </section>\`;
   const status = root.querySelector("[data-passenger-identity-status]");
+  const refreshButton = root.querySelector("[data-identity-refresh]");
   const form = root.querySelector("[data-passenger-identity-form]");
   const dniInput = root.querySelector("#passengerIdentityDni"), selfieInput = root.querySelector("#passengerIdentitySelfie");
   const submitButton = root.querySelector("[data-identity-submit]"), badge = root.querySelector("[data-identity-badge]");
@@ -101,12 +102,12 @@ export function mountPassengerIdentityVerification({ root, api } = {}) {
     } catch (error) { say(error.message || "No se pudo enviar la solicitud. Revisá tu conexión e intentá nuevamente."); }
     finally { busy = false; updateSubmit(); }
   }
-  const onDni = event => { void selectImage(event, "dni"); }, onSelfie = event => { void selectImage(event, "selfie"); };
-  dniInput.addEventListener("change", onDni); selfieInput.addEventListener("change", onSelfie); submitButton.addEventListener("click", submit);
+  const onDni = event => { void selectImage(event, "dni"); }, onSelfie = event => { void selectImage(event, "selfie"); }, onRefresh = () => { void refreshStatus(); };
+  dniInput.addEventListener("change", onDni); selfieInput.addEventListener("change", onSelfie); submitButton.addEventListener("click", submit); refreshButton.addEventListener("click", onRefresh);
   void refreshStatus();
   return () => {
     if (disposed) return; disposed = true;
-    dniInput.removeEventListener("change", onDni); selfieInput.removeEventListener("change", onSelfie); submitButton.removeEventListener("click", submit);
+    dniInput.removeEventListener("change", onDni); selfieInput.removeEventListener("change", onSelfie); submitButton.removeEventListener("click", submit); refreshButton.removeEventListener("click", onRefresh);
     if (dniUrl) URL.revokeObjectURL(dniUrl); if (selfieUrl) URL.revokeObjectURL(selfieUrl);
     root.replaceChildren();
   };
