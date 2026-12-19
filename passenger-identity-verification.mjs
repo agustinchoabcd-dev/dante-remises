@@ -81,7 +81,7 @@ export function mountPassengerIdentityVerification({ root, api } = {}) {
       if (state === "pending") { form.classList.add("hidden"); badge.classList.add("hidden"); say("Tu solicitud fue recibida y está pendiente de revisión por el personal de Dante Remises."); }
       else if (state === "verified") { form.classList.add("hidden"); badge.classList.remove("hidden"); say("Tu identidad fue revisada y aprobada. Tu cuenta está verificada."); }
       else if (state === "rejected") { form.classList.remove("hidden"); badge.classList.add("hidden"); say("La solicitud anterior fue rechazada. " + (result.reviewReason ? "Motivo: " + result.reviewReason : "Podés enviar nuevas imágenes.")); }
-      else { form.classList.remove("hidden"); badge.classList.add("hidden"); say("Todavía no verificaste tu identidad. Es un proceso voluntario."); }
+      else { form.classList.remove("hidden"); badge.classList.add("hidden"); say(result.reviewReason ? "La verificación anterior fue revocada: " + result.reviewReason : "Todavía no verificaste tu identidad. Es un proceso voluntario."); }
     } catch (error) { if (!disposed) { form.classList.remove("hidden"); badge.classList.add("hidden"); say(error.message || "No se pudo consultar el estado de verificación."); } }
   }
   async function submit() {
