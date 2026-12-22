@@ -99,6 +99,8 @@ on:
       - 'admin-panel.mjs'
       - 'admin-panel.test.mjs'
       - 'roles/**'
+      - 'passenger-identity-verification.mjs'
+      - 'passenger-identity-verification.test.mjs'
       - 'role-transition.test.mjs'
       - 'role-runtime.test.mjs'
       - 'role-architecture.test.mjs'
