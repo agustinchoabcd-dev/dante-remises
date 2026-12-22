@@ -24,10 +24,11 @@ function makeIdentityRequestId() {
   return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20);
 }
 const reminderKey = (uid, kind) => "dante-identity-reminder:" + encodeURIComponent(uid || "passenger") + ":" + kind;
+function getGlobalStorage(name) { try { return globalThis[name]; } catch { return null; } }
 function readStorage(storage, key) { try { return storage?.getItem(key); } catch { return null; } }
 function writeStorage(storage, key, value) { try { storage?.setItem(key, value); return true; } catch { return false; } }
 export function shouldShowIdentityReminder(status, uid, stores = {}) {
-  const local = stores.local ?? globalThis.localStorage, session = stores.session ?? globalThis.sessionStorage;
+  const local = stores.local ?? getGlobalStorage("localStorage"), session = stores.session ?? getGlobalStorage("sessionStorage");
   if (!["unverified", "rejected"].includes(status)) return false;
   if (readStorage(local, reminderKey(uid, "never")) === "1") return false;
   if (readStorage(session, reminderKey(uid, "later")) === "1") return false;
