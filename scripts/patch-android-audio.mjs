@@ -155,6 +155,52 @@ public class DantePhotoChooserPlugin extends Plugin {
         }
     }
 
+    @PluginMethod
+    public void captureIdentityPhoto(PluginCall call) {
+        try {
+            boolean front = "front".equalsIgnoreCase(call.getString("facing", "front"));
+            File directory = new File(getContext().getCacheDir(), "chat-images");
+            if (!directory.exists() && !directory.mkdirs()) { call.reject("No se pudo preparar el almacenamiento temporal."); return; }
+            pendingCameraFile = File.createTempFile("identity-photo-", ".jpg", directory);
+            pendingCameraUri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".dante.fileprovider", pendingCameraFile);
+            Intent cameraIntent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            if (cameraIntent.resolveActivity(getContext().getPackageManager()) == null) { cleanupTemporaryPhoto(); call.reject("No hay una aplicación de cámara disponible."); return; }
+            cameraIntent.putExtra(MediaStore.EXTRA_OUTPUT, pendingCameraUri);
+            cameraIntent.putExtra("android.intent.extras.CAMERA_FACING", front ? 1 : 0);
+            cameraIntent.putExtra("android.intent.extra.USE_FRONT_CAMERA", front);
+            cameraIntent.putExtra("android.intent.extras.LENS_FACING_FRONT", front);
+            cameraIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            startActivityForResult(call, cameraIntent, "captureIdentityPhotoResult");
+        } catch (Exception error) {
+            cleanupTemporaryPhoto();
+            call.reject("No se pudo abrir la cámara: " + (error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName()), error);
+        }
+    }
+
+    @ActivityCallback
+    private void captureIdentityPhotoResult(PluginCall call, ActivityResult result) {
+        if (call == null) { cleanupTemporaryPhoto(); return; }
+        if (result.getResultCode() != Activity.RESULT_OK || pendingCameraUri == null) {
+            cleanupTemporaryPhoto();
+            JSObject cancelled = new JSObject(); cancelled.put("cancelled", true); call.resolve(cancelled); return;
+        }
+        try (InputStream input = getContext().getContentResolver().openInputStream(pendingCameraUri);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            if (input == null) throw new IllegalStateException("No se pudo leer la fotografía capturada.");
+            byte[] buffer = new byte[8192]; int count; int total = 0;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > 16 * 1024 * 1024) throw new IllegalStateException("La fotografía supera los 16 MB permitidos.");
+                output.write(buffer, 0, count);
+            }
+            JSObject response = new JSObject();
+            response.put("cancelled", false); response.put("mimeType", "image/jpeg");
+            response.put("base64", Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP));
+            call.resolve(response);
+        } catch (Exception error) { call.reject("No se pudo leer la fotografía capturada.", error); }
+        finally { cleanupTemporaryPhoto(); }
+    }
+
     @ActivityCallback
     private void pickImageResult(PluginCall call, ActivityResult result) {
         if (call == null) {
