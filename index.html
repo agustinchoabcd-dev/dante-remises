@@ -4362,6 +4362,7 @@ function configurePersonalization(){
  const editor=byId('personalizationEditor');
  editor.classList.toggle('hidden',!(isAdmin||role==='driver'||role==='operator'));
  byId('passengerPhotoSettingsContainer').classList.toggle('hidden',role!=='passenger');
+ byId('passengerIdentitySettings')?.classList.toggle('hidden',role!=='passenger');
  byId('logoSettingsCard').classList.toggle('hidden',!isAdmin);
  byId('adminWorkspaceSettingsCard')?.classList.toggle('hidden',!isAdmin);
  byId('profileSettingsDescription').textContent=isAdmin?'Como administrador podés gestionar la personalización de todo el personal.':role==='driver'?'Podés modificar únicamente tu foto de perfil y la foto de tu vehículo.':role==='operator'?'Podés modificar únicamente tu foto de perfil.':role==='passenger'?'Podés actualizar tu foto de perfil desde esta sección.':'Las opciones de personalización aparecerán acá.';
