@@ -158,7 +158,8 @@ public class DantePhotoChooserPlugin extends Plugin {
     @PluginMethod
     public void captureIdentityPhoto(PluginCall call) {
         try {
-            boolean front = "front".equalsIgnoreCase(call.getString("facing", "front"));
+            String requestedFacing = call.getString("facing");
+            boolean front = requestedFacing == null || "front".equalsIgnoreCase(requestedFacing);
             File directory = new File(getContext().getCacheDir(), "chat-images");
             if (!directory.exists() && !directory.mkdirs()) { call.reject("No se pudo preparar el almacenamiento temporal."); return; }
             pendingCameraFile = File.createTempFile("identity-photo-", ".jpg", directory);
