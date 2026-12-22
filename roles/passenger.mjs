@@ -10,7 +10,6 @@ export async function mount(context) {
 
   if (photoReady === true) {
     context.showView("pasajero");
-    try { await context.mountPassengerIdentityVerification?.(); } catch (error) { console.warn("No se pudo cargar la verificación opcional:", error); }
     return { view: "pasajero", photoReady: true };
   }
 
