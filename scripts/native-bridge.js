@@ -25,6 +25,11 @@ export async function chooseChatImage() {
   return DantePhotoChooser.pickImage();
 }
 
+export async function captureIdentityPhoto({ facing = "front" } = {}) {
+  if (!native) return null;
+  return DantePhotoChooser.captureIdentityPhoto({ facing });
+}
+
 export function isGeolocationAvailable() {
   return native || !!navigator.geolocation;
 }
