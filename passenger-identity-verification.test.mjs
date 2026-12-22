@@ -36,3 +36,11 @@ test("do not show again is persisted per passenger account", () => {
   assert.equal(shouldShowIdentityReminder("unverified", "passenger-1", { local, session }), false);
   assert.equal(shouldShowIdentityReminder("unverified", "passenger-2", { local, session }), true);
 });
+
+test("identity reminder remains usable when browser storage is unavailable", () => {
+  const throwingStorage = {
+    getItem() { throw new Error("storage blocked"); },
+    setItem() { throw new Error("storage blocked"); }
+  };
+  assert.equal(shouldShowIdentityReminder("unverified", "passenger-1", { local: throwingStorage, session: throwingStorage }), true);
+});
