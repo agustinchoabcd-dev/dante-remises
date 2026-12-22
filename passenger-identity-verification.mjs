@@ -23,40 +23,44 @@ function makeIdentityRequestId() {
   const hex = [...bytes].map(value => value.toString(16).padStart(2, "0")).join("");
   return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20);
 }
-export function mountPassengerIdentityVerification({ root, api } = {}) {
+const reminderKey = (uid, kind) => "dante-identity-reminder:" + encodeURIComponent(uid || "passenger") + ":" + kind;
+function readStorage(storage, key) { try { return storage?.getItem(key); } catch { return null; } }
+function writeStorage(storage, key, value) { try { storage?.setItem(key, value); return true; } catch { return false; } }
+export function shouldShowIdentityReminder(status, uid, stores = {}) {
+  const local = stores.local ?? globalThis.localStorage, session = stores.session ?? globalThis.sessionStorage;
+  if (!["unverified", "rejected"].includes(status)) return false;
+  if (readStorage(local, reminderKey(uid, "never")) === "1") return false;
+  if (readStorage(session, reminderKey(uid, "later")) === "1") return false;
+  return true;
+}
+function nativeImageBlob(result) {
+  if (!result || result.cancelled) return null;
+  if (typeof result.base64 !== "string") throw new Error("Android no devolvió la imagen de la cámara.");
+  const binary = atob(result.base64), bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  return new Blob([bytes], { type: result.mimeType || "image/jpeg" });
+}
+export function mountPassengerIdentityVerification(options = {}) {
+  const { root, api, reminderRoot, uid = "", onVerifyAccount, native = false, nativeCapture } = options;
   if (!root?.replaceChildren || !api) throw new TypeError("Passenger identity verification requires a root and API client");
   const doc = root.ownerDocument;
-  root.innerHTML = `
-    <section class="card panel passenger-identity-verification" style="margin-top:14px">
-      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">
-        <div><h3>Verificación de identidad <span aria-hidden="true">✓</span></h3>
-          <p class="muted">Es opcional. Si querés, podés verificar tu cuenta enviando el frente de tu DNI y una selfie tomada con la cámara frontal.</p></div>
-        <span data-identity-badge class="identity-verified-badge hidden">Cuenta verificada</span>
-      </div>
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><p data-passenger-identity-status class="hint" role="status" aria-live="polite">Consultando el estado…</p><button type="button" class="secondary" data-identity-refresh>Actualizar estado</button></div>
-      <div data-passenger-identity-form>
-        <p class="hint" role="note">Entorno de pruebas: usá únicamente imágenes ficticias y propias. No cargues DNI, selfies reales ni documentos de terceros; la política de conservación y eliminación todavía está pendiente. Los archivos quedan en B2 privado después de la decisión y aún no hay borrado automático.</p>
-        <div class="field"><label for="passengerIdentityDni">Frente del DNI</label>
-          <input id="passengerIdentityDni" type="file" accept="image/*">
-          <small class="muted">Asegurate de que el nombre, número y fotografía se lean con claridad.</small></div>
-        <div class="field"><label for="passengerIdentitySelfie">Selfie con cámara frontal</label>
-          <input id="passengerIdentitySelfie" type="file" accept="image/*" capture="user">
-          <small class="muted">Se solicitará abrir la cámara frontal. No se ofrece una opción de galería para la selfie.</small></div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:10px">
-          <figure style="margin:0"><img data-identity-dni-preview alt="Vista previa del DNI" class="hidden" style="width:100%;max-height:180px;object-fit:contain;border-radius:10px"><figcaption class="hint">DNI</figcaption></figure>
-          <figure style="margin:0"><img data-identity-selfie-preview alt="Vista previa de la selfie" class="hidden" style="width:100%;max-height:180px;object-fit:contain;border-radius:10px"><figcaption class="hint">Selfie</figcaption></figure>
-        </div>
-        <div class="actions"><button type="button" class="primary" data-identity-submit disabled>Enviar para revisión</button></div>
-        <p class="hint">La solicitud no es obligatoria y no afecta tu posibilidad de pedir viajes. Los documentos se guardan en almacenamiento privado y sólo los revisan operadores y administradores autorizados.</p>
-      </div>
-    </section>`;
+  root.innerHTML = '<section class="card panel passenger-identity-verification" style="margin-top:12px">' +
+    '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap"><div><h3>Verificación de identidad ✓</h3><p class="muted">Es opcional. Podés verificar tu cuenta enviando el frente de tu DNI y una selfie tomada en el momento con la cámara frontal.</p></div><span data-identity-badge class="identity-verified-badge hidden">Cuenta verificada</span></div>' +
+    '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><p data-passenger-identity-status class="hint" role="status" aria-live="polite">Consultando el estado…</p><button type="button" class="secondary" data-identity-refresh>Actualizar estado</button></div>' +
+    '<div data-passenger-identity-form><p class="hint" role="note">Entorno de pruebas: usá únicamente imágenes ficticias y propias. No cargues DNI, selfies reales ni documentos de terceros; la política de conservación y eliminación todavía está pendiente. Los archivos quedan en B2 privado después de la decisión y aún no hay borrado automático.</p>' +
+    '<div class="field"><label>Frente del DNI</label><div class="actions"><button type="button" class="secondary" data-identity-dni-camera>📷 Tomar foto del DNI</button><button type="button" class="secondary" data-identity-dni-file>🖼️ Elegir archivo</button></div><input data-identity-dni-file-input type="file" accept="image/*" class="hidden"><small class="muted">Podés usar la cámara o seleccionar una imagen existente.</small></div>' +
+    '<div class="field"><label>Selfie con cámara frontal</label><button type="button" class="secondary" data-identity-selfie-camera>📷 Abrir cámara frontal</button><small class="muted">La selfie se toma en el momento. No se permite elegir una imagen de la galería.</small></div>' +
+    '<div data-identity-camera-panel class="hidden" style="display:grid;gap:9px;margin:10px 0"><video data-identity-camera-video autoplay muted playsinline style="width:100%;max-height:320px;object-fit:cover;border-radius:12px;background:#101820"></video><div class="actions"><button type="button" class="primary" data-identity-camera-capture>Capturar foto</button><button type="button" class="secondary" data-identity-camera-cancel>Cancelar</button></div></div>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:10px"><figure style="margin:0"><img data-identity-dni-preview alt="Vista previa del DNI" class="hidden" style="width:100%;max-height:180px;object-fit:contain;border-radius:10px"><figcaption class="hint">DNI</figcaption></figure><figure style="margin:0"><img data-identity-selfie-preview alt="Vista previa de la selfie" class="hidden" style="width:100%;max-height:180px;object-fit:contain;border-radius:10px"><figcaption class="hint">Selfie</figcaption></figure></div>' +
+    '<div class="actions"><button type="button" class="primary" data-identity-submit disabled>Enviar para revisión</button></div><p class="hint">La solicitud no es obligatoria y no afecta tu posibilidad de pedir viajes. Los documentos se guardan en almacenamiento privado y sólo los revisan operadores y administradores autorizados.</p></div></section>';
   const status = root.querySelector("[data-passenger-identity-status]");
   const refreshButton = root.querySelector("[data-identity-refresh]");
   const form = root.querySelector("[data-passenger-identity-form]");
-  const dniInput = root.querySelector("#passengerIdentityDni"), selfieInput = root.querySelector("#passengerIdentitySelfie");
+  const dniInput = root.querySelector("[data-identity-dni-file-input]");
   const submitButton = root.querySelector("[data-identity-submit]"), badge = root.querySelector("[data-identity-badge]");
   const dniPreview = root.querySelector("[data-identity-dni-preview]"), selfiePreview = root.querySelector("[data-identity-selfie-preview]");
-  let dniBlob = null, selfieBlob = null, dniUrl = "", selfieUrl = "", busy = false, disposed = false;
+  const cameraPanel = root.querySelector("[data-identity-camera-panel]"), cameraVideo = root.querySelector("[data-identity-camera-video]");
+  let dniBlob = null, selfieBlob = null, dniUrl = "", selfieUrl = "", busy = false, disposed = false, cameraStream = null, cameraKind = "";
   function say(message) { if (!disposed) status.textContent = message; }
   function setPreview(image, blob, previousUrl) {
     if (previousUrl) URL.revokeObjectURL(previousUrl);
@@ -64,16 +68,84 @@ export function mountPassengerIdentityVerification({ root, api } = {}) {
     const url = URL.createObjectURL(blob); image.src = url; image.classList.remove("hidden"); return url;
   }
   function updateSubmit() { submitButton.disabled = busy || !dniBlob || !selfieBlob; }
-  async function selectImage(event, kind) {
-    const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (!file || disposed) return;
-    say(kind === "dni" ? "Preparando la imagen del DNI…" : "Preparando la selfie…");
-    try {
-      const blob = await compressIdentityImage(file); if (disposed) return;
-      if (kind === "dni") { dniBlob = blob; dniUrl = setPreview(dniPreview, blob, dniUrl); }
-      else { selfieBlob = blob; selfieUrl = setPreview(selfiePreview, blob, selfieUrl); }
-      say("Las dos imágenes están listas. Podés enviar la solicitud cuando quieras.");
-    } catch (error) { say(error.message || "No se pudo preparar la imagen."); }
+  function stopCamera() {
+    if (cameraStream) for (const track of cameraStream.getTracks()) track.stop();
+    cameraStream = null; cameraVideo.srcObject = null; cameraPanel.classList.add("hidden"); cameraKind = "";
+  }
+  function acceptImage(blob, kind) {
+    if (!blob) return;
+    if (kind === "dni") { dniBlob = blob; dniUrl = setPreview(dniPreview, blob, dniUrl); }
+    else { selfieBlob = blob; selfieUrl = setPreview(selfiePreview, blob, selfieUrl); }
+    say("Las dos imágenes están listas. Podés enviar la solicitud cuando quieras.");
     updateSubmit();
+  }
+  async function prepareFile(file, kind) {
+    if (!file || disposed) return;
+    say(kind === "dni" ? "Preparando la imagen del DNI…" : "Preparando la selfie…");
+    try { acceptImage(await compressIdentityImage(file), kind); }
+    catch (error) { say(error.message || "No se pudo preparar la imagen."); }
+  }
+  async function openCamera(kind) {
+    stopCamera(); cameraKind = kind;
+    say(kind === "selfie" ? "Abriendo la cámara frontal…" : "Abriendo la cámara para fotografiar el DNI…");
+    if (native && typeof nativeCapture === "function") {
+      try {
+        const result = await nativeCapture({ facing: kind === "selfie" ? "front" : "rear" });
+        const blob = nativeImageBlob(result);
+        if (blob) await prepareFile(new File([blob], kind + ".jpg", { type: blob.type || "image/jpeg" }), kind);
+      } catch (error) { say(error.message || "No se pudo abrir la cámara."); }
+      return;
+    }
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no permite abrir la cámara. Probá desde la aplicación Android o un navegador compatible.");
+      const facingMode = kind === "selfie" ? "user" : "environment";
+      cameraStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { exact: facingMode }, width: { ideal: 1600 }, height: { ideal: 1200 } } });
+      cameraVideo.srcObject = cameraStream; cameraPanel.classList.remove("hidden");
+      await cameraVideo.play();
+    } catch (error) {
+      stopCamera();
+      const message = error?.name === "NotAllowedError" || error?.name === "PermissionDeniedError" ? "No se concedió permiso para usar la cámara." :
+        error?.name === "OverconstrainedError" || error?.name === "NotFoundError" ? (kind === "selfie" ? "No se encontró una cámara frontal disponible." : "No se encontró una cámara trasera disponible.") :
+        error?.message || "No se pudo iniciar la cámara.";
+      say(message);
+    }
+  }
+  async function captureCameraImage() {
+    if (!cameraStream || !cameraVideo.videoWidth || !cameraVideo.videoHeight) { say("Esperá a que la cámara esté lista."); return; }
+    const canvas = doc.createElement("canvas");
+    canvas.width = cameraVideo.videoWidth; canvas.height = cameraVideo.videoHeight;
+    const context = canvas.getContext("2d");
+    if (!context) { say("No se pudo capturar la imagen."); return; }
+    context.drawImage(cameraVideo, 0, 0, canvas.width, canvas.height);
+    const kind = cameraKind, blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.94));
+    stopCamera();
+    if (blob) await prepareFile(new File([blob], kind + ".jpg", { type: "image/jpeg" }), kind);
+    else say("No se pudo generar la fotografía.");
+  }
+  async function selectDniFile(event) {
+    const file = event.currentTarget.files?.[0]; event.currentTarget.value = "";
+    if (file) await prepareFile(file, "dni");
+  }
+  function renderReminder(state) {
+    if (!reminderRoot) return;
+    reminderRoot.replaceChildren();
+    if (!shouldShowIdentityReminder(state, uid)) return;
+    const card = doc.createElement("section"); card.className = "card panel passenger-identity-reminder";
+    const title = doc.createElement("h3"); title.textContent = "🛡️ Verificá tu cuenta";
+    const copy = doc.createElement("p"); copy.className = "muted"; copy.textContent = "La verificación es opcional. Podés confirmar tu identidad con una selfie tomada en el momento y el frente de tu DNI. No es necesaria para solicitar viajes.";
+    const actions = doc.createElement("div"); actions.className = "actions";
+    const verify = doc.createElement("button"); verify.type = "button"; verify.className = "primary"; verify.textContent = "Verificar cuenta";
+    const later = doc.createElement("button"); later.type = "button"; later.className = "secondary"; later.textContent = "Recordarme más tarde";
+    const choice = doc.createElement("label"); choice.style.cssText = "display:flex;align-items:center;gap:9px;margin-top:12px;font-size:13px";
+    const checkbox = doc.createElement("input"); checkbox.type = "checkbox";
+    const label = doc.createElement("span"); label.textContent = "No volver a mostrar este mensaje";
+    const accept = doc.createElement("button"); accept.type = "button"; accept.className = "secondary"; accept.textContent = "Aceptar"; accept.hidden = true;
+    checkbox.addEventListener("change", () => { accept.hidden = !checkbox.checked; });
+    choice.append(checkbox, label);
+    verify.addEventListener("click", () => onVerifyAccount?.());
+    later.addEventListener("click", () => { writeStorage(globalThis.sessionStorage, reminderKey(uid, "later"), "1"); card.remove(); });
+    accept.addEventListener("click", () => { if (checkbox.checked) { writeStorage(globalThis.localStorage, reminderKey(uid, "never"), "1"); card.remove(); } });
+    actions.append(verify, later, accept); card.append(title, copy, actions, choice); reminderRoot.append(card);
   }
   async function refreshStatus() {
     try {
@@ -83,7 +155,10 @@ export function mountPassengerIdentityVerification({ root, api } = {}) {
       else if (state === "verified") { form.classList.add("hidden"); badge.classList.remove("hidden"); say("Tu identidad fue revisada y aprobada. Tu cuenta está verificada."); }
       else if (state === "rejected") { form.classList.remove("hidden"); badge.classList.add("hidden"); say("La solicitud anterior fue rechazada. " + (result.reviewReason ? "Motivo: " + result.reviewReason : "Podés enviar nuevas imágenes.")); }
       else { form.classList.remove("hidden"); badge.classList.add("hidden"); say(result.reviewReason ? "La verificación anterior fue revocada: " + result.reviewReason : "Todavía no verificaste tu identidad. Es un proceso voluntario."); }
-    } catch (error) { if (!disposed) { form.classList.remove("hidden"); badge.classList.add("hidden"); say(error.message || "No se pudo consultar el estado de verificación."); } }
+      renderReminder(state);
+    } catch (error) {
+      if (!disposed) { form.classList.remove("hidden"); badge.classList.add("hidden"); say(error.message || "No se pudo consultar el estado de verificación."); if (reminderRoot) reminderRoot.replaceChildren(); }
+    }
   }
   async function submit() {
     if (busy || !dniBlob || !selfieBlob || disposed) return;
@@ -103,13 +178,25 @@ export function mountPassengerIdentityVerification({ root, api } = {}) {
     } catch (error) { say(error.message || "No se pudo enviar la solicitud. Revisá tu conexión e intentá nuevamente."); }
     finally { busy = false; updateSubmit(); }
   }
-  const onDni = event => { void selectImage(event, "dni"); }, onSelfie = event => { void selectImage(event, "selfie"); }, onRefresh = () => { void refreshStatus(); };
-  dniInput.addEventListener("change", onDni); selfieInput.addEventListener("change", onSelfie); submitButton.addEventListener("click", submit); refreshButton.addEventListener("click", onRefresh);
+  const onDniFile = event => { void selectDniFile(event); };
+  const onRefresh = () => { void refreshStatus(); };
+  const onDniCamera = () => { void openCamera("dni"); };
+  const onSelfieCamera = () => { void openCamera("selfie"); };
+  const onCapture = () => { void captureCameraImage(); };
+  const onCancel = () => stopCamera();
+  const onDniFileButton = () => dniInput.click();
+  dniInput.addEventListener("change", onDniFile);
+  root.querySelector("[data-identity-dni-camera]").addEventListener("click", onDniCamera);
+  root.querySelector("[data-identity-dni-file]").addEventListener("click", onDniFileButton);
+  root.querySelector("[data-identity-selfie-camera]").addEventListener("click", onSelfieCamera);
+  root.querySelector("[data-identity-camera-capture]").addEventListener("click", onCapture);
+  root.querySelector("[data-identity-camera-cancel]").addEventListener("click", onCancel);
+  submitButton.addEventListener("click", submit); refreshButton.addEventListener("click", onRefresh);
   void refreshStatus();
   return () => {
-    if (disposed) return; disposed = true;
-    dniInput.removeEventListener("change", onDni); selfieInput.removeEventListener("change", onSelfie); submitButton.removeEventListener("click", submit); refreshButton.removeEventListener("click", onRefresh);
+    if (disposed) return; disposed = true; stopCamera();
+    dniInput.removeEventListener("change", onDniFile); submitButton.removeEventListener("click", submit); refreshButton.removeEventListener("click", onRefresh);
     if (dniUrl) URL.revokeObjectURL(dniUrl); if (selfieUrl) URL.revokeObjectURL(selfieUrl);
-    root.replaceChildren();
+    root.replaceChildren(); if (reminderRoot) reminderRoot.replaceChildren();
   };
 }
