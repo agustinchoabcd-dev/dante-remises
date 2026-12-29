@@ -41,8 +41,46 @@ function nativeImageBlob(result) {
   for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
   return new Blob([bytes], { type: result.mimeType || "image/jpeg" });
 }
+export function mountPassengerIdentityReminder(options = {}) {
+  const { api, uid = "", onVerifyAccount } = options;
+  if (!api?.getStatus) throw new TypeError("Passenger identity reminder requires an API client");
+  const doc = options.reminderRoot?.ownerDocument || globalThis.document;
+  if (!doc?.body) throw new TypeError("A document body is required for the identity reminder");
+  let disposed = false, overlay = null;
+  function close() { if (overlay) overlay.remove(); overlay = null; }
+  function show(state) {
+    if (disposed || !shouldShowIdentityReminder(state, uid)) return;
+    close();
+    overlay = doc.createElement("div");
+    overlay.className = "identity-reminder-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-labelledby", "identityReminderTitle");
+    const dialog = doc.createElement("section"); dialog.className = "identity-reminder-dialog";
+    const title = doc.createElement("h2"); title.id = "identityReminderTitle"; title.textContent = "🛡️ Verificá tu cuenta";
+    const copy = doc.createElement("p"); copy.textContent = "La verificación es opcional. Podés confirmar tu identidad con una selfie tomada en el momento y el frente de tu DNI. No es necesaria para solicitar viajes.";
+    const actions = doc.createElement("div"); actions.className = "identity-reminder-actions";
+    const verify = doc.createElement("button"); verify.type = "button"; verify.className = "primary"; verify.textContent = "Verificar cuenta";
+    const later = doc.createElement("button"); later.type = "button"; later.className = "secondary"; later.textContent = "Recordarme más tarde";
+    const preference = doc.createElement("label"); preference.className = "identity-reminder-preference";
+    const checkbox = doc.createElement("input"); checkbox.type = "checkbox";
+    const preferenceText = doc.createElement("span"); preferenceText.textContent = "No volver a mostrar este mensaje";
+    const accept = doc.createElement("button"); accept.type = "button"; accept.className = "secondary"; accept.textContent = "Aceptar"; accept.hidden = true;
+    checkbox.addEventListener("change", () => { accept.hidden = !checkbox.checked; });
+    preference.append(checkbox, preferenceText);
+    verify.addEventListener("click", () => { close(); onVerifyAccount?.(); });
+    later.addEventListener("click", () => { writeStorage(getGlobalStorage("sessionStorage"), reminderKey(uid, "later"), "1"); close(); });
+    accept.addEventListener("click", () => { if (checkbox.checked) { writeStorage(getGlobalStorage("localStorage"), reminderKey(uid, "never"), "1"); close(); } });
+    actions.append(verify, later, accept); dialog.append(title, copy, actions, preference); overlay.append(dialog); doc.body.append(overlay);
+    verify.focus?.();
+  }
+  void api.getStatus().then(result => { if (!disposed) show(result?.status || "unverified"); })
+    .catch(error => { if (!disposed) console.warn("No se pudo consultar el estado de verificación para el aviso:", error); });
+  return () => { disposed = true; close(); };
+}
+
 export function mountPassengerIdentityVerification(options = {}) {
-  const { root, api, reminderRoot, uid = "", onVerifyAccount, native = false, nativeCapture } = options;
+  const { root, api, native = false, nativeCapture } = options;
   if (!root?.replaceChildren || !api) throw new TypeError("Passenger identity verification requires a root and API client");
   const doc = root.ownerDocument;
   root.innerHTML = '<section class="card panel passenger-identity-verification" style="margin-top:12px">' +
@@ -127,27 +165,6 @@ export function mountPassengerIdentityVerification(options = {}) {
     const file = event.currentTarget.files?.[0]; event.currentTarget.value = "";
     if (file) await prepareFile(file, "dni");
   }
-  function renderReminder(state) {
-    if (!reminderRoot) return;
-    reminderRoot.replaceChildren();
-    if (!shouldShowIdentityReminder(state, uid)) return;
-    const card = doc.createElement("section"); card.className = "card panel passenger-identity-reminder";
-    const title = doc.createElement("h3"); title.textContent = "🛡️ Verificá tu cuenta";
-    const copy = doc.createElement("p"); copy.className = "muted"; copy.textContent = "La verificación es opcional. Podés confirmar tu identidad con una selfie tomada en el momento y el frente de tu DNI. No es necesaria para solicitar viajes.";
-    const actions = doc.createElement("div"); actions.className = "actions";
-    const verify = doc.createElement("button"); verify.type = "button"; verify.className = "primary"; verify.textContent = "Verificar cuenta";
-    const later = doc.createElement("button"); later.type = "button"; later.className = "secondary"; later.textContent = "Recordarme más tarde";
-    const choice = doc.createElement("label"); choice.style.cssText = "display:flex;align-items:center;gap:9px;margin-top:12px;font-size:13px";
-    const checkbox = doc.createElement("input"); checkbox.type = "checkbox";
-    const label = doc.createElement("span"); label.textContent = "No volver a mostrar este mensaje";
-    const accept = doc.createElement("button"); accept.type = "button"; accept.className = "secondary"; accept.textContent = "Aceptar"; accept.hidden = true;
-    checkbox.addEventListener("change", () => { accept.hidden = !checkbox.checked; });
-    choice.append(checkbox, label);
-    verify.addEventListener("click", () => onVerifyAccount?.());
-    later.addEventListener("click", () => { writeStorage(globalThis.sessionStorage, reminderKey(uid, "later"), "1"); card.remove(); });
-    accept.addEventListener("click", () => { if (checkbox.checked) { writeStorage(globalThis.localStorage, reminderKey(uid, "never"), "1"); card.remove(); } });
-    actions.append(verify, later, accept); card.append(title, copy, actions, choice); reminderRoot.append(card);
-  }
   async function refreshStatus() {
     try {
       const result = await api.getStatus(); if (disposed) return;
@@ -156,9 +173,8 @@ export function mountPassengerIdentityVerification(options = {}) {
       else if (state === "verified") { form.classList.add("hidden"); badge.classList.remove("hidden"); say("Tu identidad fue revisada y aprobada. Tu cuenta está verificada."); }
       else if (state === "rejected") { form.classList.remove("hidden"); badge.classList.add("hidden"); say("La solicitud anterior fue rechazada. " + (result.reviewReason ? "Motivo: " + result.reviewReason : "Podés enviar nuevas imágenes.")); }
       else { form.classList.remove("hidden"); badge.classList.add("hidden"); say(result.reviewReason ? "La verificación anterior fue revocada: " + result.reviewReason : "Todavía no verificaste tu identidad. Es un proceso voluntario."); }
-      renderReminder(state);
     } catch (error) {
-      if (!disposed) { form.classList.remove("hidden"); badge.classList.add("hidden"); say(error.message || "No se pudo consultar el estado de verificación."); if (reminderRoot) reminderRoot.replaceChildren(); }
+      if (!disposed) { form.classList.remove("hidden"); badge.classList.add("hidden"); say(error.message || "No se pudo consultar el estado de verificación."); }
     }
   }
   async function submit() {
