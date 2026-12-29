@@ -22,6 +22,7 @@ const webAssets = [
   "identity-verification-client.mjs",
   "identity-verification-panel.mjs",
   "passenger-identity-verification.mjs",
+  "views/identity-verification.html",
   "admin/overview-state.mjs",
   "admin/trips-state.mjs",
   "admin/staff-state.mjs",
